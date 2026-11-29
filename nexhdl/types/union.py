@@ -9,7 +9,7 @@ from circt.dialects import hw
 import circt
 from typing import Dict, Any
 
-from .base import NexType, NexValue, to_nex_type
+from .base import NexType, NexValue, to_nex_type, check_int_range
 from ..parameters import ParameterizedMeta, ParameterResolver
 from .logic import Logic, LogicType
 
@@ -197,11 +197,11 @@ class Union(NexValue, metaclass=UnionMeta):
         # Convert input value to correct type first (e.g. handle ints)
         if isinstance(field_value, int):
              if isinstance(target_nex_type, LogicType):
-                 if (field_value + (field_value < 0)).bit_length() > target_nex_type.bit_width:
-                     raise ValueError(
-                         f"Integer {field_value} out of range for union field '{field_name}' "
-                         f"({target_nex_type})"
-                     )
+                 check_int_range(
+                     field_value,
+                     target_nex_type.bit_width,
+                     f"union field '{field_name}' ({target_nex_type})",
+                 )
              typed_val = target_nex_type(field_value)
         elif isinstance(field_value, NexValue):
              if field_value.type != target_nex_type.type:

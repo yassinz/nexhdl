@@ -90,7 +90,7 @@ class HWModule:
             nex_type = NexType.from_ir(val.type)
             values.append(nex_type(val))
         
-        return InstanceHandle(self.name, self.output_names, values)
+        return InstanceHandle(self.name, self.output_names, values, inputs=kwargs)
     
     @property
     def arguments(self):

@@ -32,6 +32,22 @@ class StreamHandle(InterfaceHandle):
         return self._spec.is_input
 
     @property
+    def is_source(self) -> bool:
+        """Whether this handle acts as a stream data source (valid/data readable, ready writable)."""
+        from ..core.instance import InstanceHandle
+        if isinstance(self._io, InstanceHandle):
+            return self.is_output
+        return self.is_input
+
+    @property
+    def is_sink(self) -> bool:
+        """Whether this handle acts as a stream data sink (valid/data writable, ready readable)."""
+        from ..core.instance import InstanceHandle
+        if isinstance(self._io, InstanceHandle):
+            return self.is_input
+        return self.is_output
+
+    @property
     def is_producer(self) -> bool:
         return self.is_output
 
@@ -84,23 +100,16 @@ class StreamHandle(InterfaceHandle):
         if not isinstance(other, StreamHandle):
             return super().connect(other)
 
-        # In module IO:
-        # An INPUT stream port has readable valid/data and writable ready.
-        # An OUTPUT stream port has writable valid/data and readable ready.
-        if self.is_input and other.is_output:
+        # Data and valid flow from source (self) to sink (other);
+        # ready flows from sink (other) to source (self).
+        if self.is_source and other.is_sink:
             other.valid = self.valid
             other.data = self.data
             self.ready = other.ready
-        elif self.is_output and other.is_input:
-            self.valid = other.valid
-            self.data = other.data
-            other.ready = self.ready
         else:
             raise TypeError(
-                f"Cannot connect two stream ports with the same role "
-                f"({'OUTPUT' if self.is_output else 'INPUT'} >> "
-                f"{'OUTPUT' if other.is_output else 'INPUT'}). "
-                f"Connect an OUTPUT to an INPUT."
+                f"Cannot connect {self!r} >> {other!r}: "
+                f"left side must be a stream source and right side must be a stream sink."
             )
 
     def __repr__(self):

@@ -9,7 +9,7 @@ Usage:
     io.out = w  # Use before assignment
     w.assign = a + b  # Assign later
 """
-from ..types.base import NexValue, to_nex_type, get_value_class
+from ..types.base import NexValue, to_nex_type, get_value_class, check_int_range
 from ..types.logic import LogicType
 from ..core.context import get_current_context
 
@@ -38,8 +38,7 @@ def _create_wire_class(ValueClass, data_type):
         elif isinstance(value, int):
             if not isinstance(self._wire_data_type, LogicType):
                 raise TypeError(f"Cannot assign int to Wire of type Wire[{self._wire_data_type}]")
-            if (value + (value < 0)).bit_length() > self._wire_data_type.bit_width:
-                raise ValueError(f"Integer {value} out of range for Wire[{self._wire_data_type}]")
+            check_int_range(value, self._wire_data_type.bit_width, f"Wire[{self._wire_data_type}]")
             val_ir = self._wire_data_type(value).value
         else:
             raise TypeError(

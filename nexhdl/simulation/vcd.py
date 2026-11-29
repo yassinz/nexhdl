@@ -1,7 +1,7 @@
 """VCD tracing with support for complex types (arrays, structs)."""
 
 from circt.dialects import hw
-from .states import get_storage_layout, get_bitwidth
+from .states import get_storage_layout, get_bitwidth, _align
 
 class VCDTracer:
     """
@@ -62,15 +62,17 @@ class VCDTracer:
             arr_type = hw.ArrayType(circt_type)
             elem_type = arr_type.element_type
             
-            # Determine stride based on storage layout
-            elem_size_bytes, _ = get_storage_layout(elem_type)
+            # Determine stride based on storage layout (aligned element size)
+            elem_size_bytes, elem_align = get_storage_layout(elem_type)
+            elem_stride = _align(elem_size_bytes, elem_align)
             
             if name not in tree or not isinstance(tree[name], dict):
                 tree[name] = {}
                 
             for i in range(arr_type.size):
-                # Array index 0 is at Lowest Address
-                next_offset = byte_offset + (i * elem_size_bytes)
+                # Logical index i maps to CIRCT index (size - 1 - i)
+                circt_idx = arr_type.size - 1 - i
+                next_offset = byte_offset + (circt_idx * elem_stride)
                 self._add_to_scope_tree(tree[name], [f"[{i}]"], elem_type, next_offset)
 
         elif hw.StructType.isinstance(circt_type):

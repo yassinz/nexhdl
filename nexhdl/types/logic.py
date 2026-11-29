@@ -25,7 +25,7 @@ from circt.extras import types
 import circt
 from typing import Union, TypeVar
 
-from .base import NexType, NexValue
+from .base import NexType, NexValue, check_int_range
 from ..parameters import is_parameter
 
 
@@ -181,8 +181,7 @@ class Logic(NexValue):
                 raise ValueError(f"Width mismatch: Logic[{self.width}] != Logic[{other.width}]")
             return other.value
         elif isinstance(other, int):
-            if (other + (other < 0)).bit_length() > self.width:
-                raise ValueError(f"Integer out of range for Logic[{self.width}]")
+            check_int_range(other, self.width)
             return hw.constant(circt.ir.IntegerAttr.get(self.type, other))
         else:
             raise TypeError(f"Unsupported operand type: {type(other)}")
@@ -259,6 +258,9 @@ class Logic(NexValue):
     
     def __eq__(self, other: T) -> 'Logic':
         return self._cmp_op(0, other)
+
+    def __hash__(self):
+        return self._value.__hash__()
     
     def __ne__(self, other: T) -> 'Logic':
         return self._cmp_op(1, other)
@@ -288,6 +290,20 @@ class Logic(NexValue):
     
     def __rtruediv__(self, other: T) -> 'Logic':
         op = comb.divs if self._signed else comb.divu
+        return self._binary_op(op, other, reverse=True)
+
+    def __rfloordiv__(self, other: T) -> 'Logic':
+        return self._binary_op(comb.divu, other, reverse=True)
+
+    def __rmod__(self, other: T) -> 'Logic':
+        op = comb.mods if self._signed else comb.modu
+        return self._binary_op(op, other, reverse=True)
+
+    def __rlshift__(self, other: T) -> 'Logic':
+        return self._binary_op(comb.shl, other, reverse=True)
+
+    def __rrshift__(self, other: T) -> 'Logic':
+        op = comb.shrs if self._signed else comb.shru
         return self._binary_op(op, other, reverse=True)
     
     # ==================== In-place Operations ====================

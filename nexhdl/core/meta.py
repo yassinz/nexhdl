@@ -177,9 +177,10 @@ class ModuleMeta(type):
             for k, v in kwargs.items():
                 if k in cls._interfaces and isinstance(v, InterfaceHandle):
                     iface_spec = cls._interfaces[k]
-                    for port_name in getattr(iface_spec.interface_cls, '_port_defs', {}):
-                        full_name = f"{k}_{port_name}"
-                        expanded_kwargs[full_name] = getattr(v, port_name)
+                    for full_name, direction, _ in iface_spec.get_flattened_ports(k):
+                        if direction == hw.ModulePortDirection.INPUT:
+                            port_name = full_name[len(k) + 1:]
+                            expanded_kwargs[full_name] = getattr(v, port_name)
                 else:
                     expanded_kwargs[k] = v
             kwargs = expanded_kwargs
@@ -199,7 +200,9 @@ class ModuleMeta(type):
             temp = super().__call__()
             context = get_current_context()
             temp.compile(context)
-            return temp.hw_module.instance(**kwargs)
+            handle = temp.hw_module.instance(**kwargs)
+            handle._interfaces = getattr(cls, '_interfaces', {})
+            return handle
         
         return super().__call__(**kwargs)
     

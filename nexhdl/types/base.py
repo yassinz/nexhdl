@@ -183,6 +183,14 @@ class NexType(ABC):
             f"Expected NexType, Struct/Union class, or object with .type property."
         )
 
+    def __eq__(self, other):
+        if not isinstance(other, NexType):
+            return NotImplemented
+        try:
+            return self.type == other.type
+        except TypeError:
+            return self is other
+
     def __hash__(self):
         return self.type.__hash__()
     
@@ -317,6 +325,18 @@ def get_value_class(data_type: NexType):
         return data_type
         
     raise TypeError(f"Cannot determine value class for type: {data_type}")
+
+
+def check_int_range(value: int, width: int, context: str | None = None) -> None:
+    """Validate that a Python int fits in a `width`-bit signed or unsigned value."""
+    min_val = -(1 << (width - 1))
+    max_val = (1 << width) - 1
+    if not (min_val <= value <= max_val):
+        target = context or f"Logic[{width}]"
+        raise ValueError(
+            f"Integer {value} out of range for {target} "
+            f"(valid range: {min_val} to {max_val})"
+        )
 
 
 def wrap(ir_value: circt.ir.Value) -> NexValue:

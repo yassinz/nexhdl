@@ -305,14 +305,17 @@ class Simulator:
         ir += f"""
             define void @{self.name}_run(ptr %0, i64 %1, i64 %2) {{
                 entry:
+                    %z = icmp eq i64 %2, 0
+                    br i1 %z, label %exit, label %init
+                init:
                     %p = getelementptr i8, ptr %0, i64 %1
                     store i8 0, ptr %p, align 1
-                    %z = icmp eq i64 %2, 0
-                    br i1 %z, label %exit, label %loop
+                    call void @{self.name}_eval(ptr %0)
+                    br label %loop
                 exit:
                     ret void
                 loop:
-                    %i = phi i64 [ %ni, %loop ], [ 0, %entry ]
+                    %i = phi i64 [ %ni, %loop ], [ 0, %init ]
                     store i8 1, ptr %p, align 1
                     tail call void @{self.name}_eval(ptr %0)
                     store i8 0, ptr %p, align 1

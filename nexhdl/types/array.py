@@ -26,7 +26,7 @@ import circt
 from typing import Union, List
 
 from .logic import Logic, LogicType
-from .base import NexType, NexValue, to_nex_type
+from .base import NexType, NexValue, to_nex_type, check_int_range
 from ..parameters import is_parameter, ParameterResolver
 
 
@@ -149,10 +149,7 @@ class ArrayType(NexType):
         for v in values:
             if isinstance(v, int):
                 if isinstance(elem, LogicType):
-                    if (v + (v < 0)).bit_length() > elem.bit_width:
-                        raise ValueError(
-                            f"Integer {v} out of range for Array element ({elem})"
-                        )
+                    check_int_range(v, elem.bit_width, f"Array element ({elem})")
                 ir_values.append(elem(v).value)
             elif isinstance(v, NexValue):
                 if v.type != elem.type:
@@ -382,7 +379,7 @@ class Array(NexValue):
         total_size = sum(a._size for a in arrays)
         
         result_type = hw.ArrayType.get(elem_type.type, total_size)
-        result = hw.array_concat([a._value for a in arrays], result_type)
+        result = hw.array_concat(result_type, [a._value for a in arrays])
         return Array(result, elem_type)
     
     def __len__(self):

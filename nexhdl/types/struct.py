@@ -38,7 +38,7 @@ from circt.dialects import hw
 import circt
 from typing import Dict, Any
 
-from .base import NexType, NexValue, to_nex_type
+from .base import NexType, NexValue, to_nex_type, check_int_range
 from .logic import LogicType
 
 from ..parameters import ParameterizedMeta, ParameterResolver
@@ -266,11 +266,7 @@ class Struct(NexValue, metaclass=StructMeta):
             elif isinstance(field_value, int):
                 from .logic import LogicType
                 if isinstance(target_type, LogicType):
-                    if (field_value + (field_value < 0)).bit_length() > target_type.bit_width:
-                        raise ValueError(
-                            f"Integer {field_value} out of range for field '{name}' "
-                            f"({target_type})"
-                        )
+                    check_int_range(field_value, target_type.bit_width, f"field '{name}' ({target_type})")
                 values.append(target_type(field_value).value)
             else:
                 raise TypeError(f"Invalid value for field '{name}': {type(field_value)}")

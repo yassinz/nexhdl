@@ -32,7 +32,7 @@ Usage:
 from circt.dialects import seq, hw
 import circt
 
-from ..types.base import NexValue, to_nex_type, get_value_class
+from ..types.base import NexValue, to_nex_type, get_value_class, check_int_range
 from ..types.logic import LogicType
 from ..types.clock import Clock, Reset
 from ..core.context import get_current_context
@@ -67,8 +67,7 @@ def _create_reg_class(ValueClass, data_type):
         elif isinstance(value, int):
             if not isinstance(self._reg_data_type, LogicType):
                 raise TypeError(f"Cannot assign int to Reg of type Reg[{self._reg_data_type}]")
-            if (value + (value < 0)).bit_length() > self._reg_data_type.bit_width:
-                raise ValueError(f"Integer {value} out of range for Reg[{self._reg_data_type}]")
+            check_int_range(value, self._reg_data_type.bit_width, f"Reg[{self._reg_data_type}]")
             next_ir = self._reg_data_type(value).value
         else:
             raise TypeError(
