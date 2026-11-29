@@ -44,6 +44,19 @@ from .logic import LogicType
 from ..parameters import ParameterizedMeta, ParameterResolver
 
 
+def _collect_annotations(cls) -> dict:
+    """Collect field annotations from cls and all Struct bases (MRO order)."""
+    annotations = {}
+    # Walk MRO in reverse so subclass entries win over base-class entries
+    for klass in reversed(cls.__mro__):
+        # Only pick up annotations from classes that are actual user-defined
+        # Struct subclasses (not the abstract NexValue / Struct roots which
+        # have no field annotations of their own).
+        own = klass.__dict__.get('__annotations__', {})
+        annotations.update(own)
+    return annotations
+
+
 class StructType(NexType):
     """
     Type class for Struct types.
@@ -68,7 +81,7 @@ class StructType(NexType):
         if self._fields is not None:
             return
         
-        annotations = getattr(self._struct_class, '__annotations__', {})
+        annotations = _collect_annotations(self._struct_class)
         if not annotations:
             raise TypeError(
                 f"Struct class {self._struct_class.__name__} has no field annotations"
@@ -232,7 +245,7 @@ class Struct(NexValue, metaclass=StructMeta):
     def _init_zero(self):
         """Initialize with zero values for all fields."""        
         values = []
-        for name, field_type in self.__annotations__.items():
+        for name, field_type in _collect_annotations(self.__class__).items():
             nex_type = to_nex_type(field_type)
             values.append(nex_type.zero().value)
         
@@ -240,7 +253,7 @@ class Struct(NexValue, metaclass=StructMeta):
     
     def _init_from_fields(self, field_dict: Dict[str, Any]):
         """Initialize from field values."""        
-        annotations = self.__annotations__
+        annotations = _collect_annotations(self.__class__)
         
         # Check for missing/extra fields
         missing = set(annotations.keys()) - set(field_dict.keys())
@@ -278,7 +291,7 @@ class Struct(NexValue, metaclass=StructMeta):
         """Get the CIRCT hw.StructType."""
         if cls._hw_type is None:
             fields = []
-            for name, field_type in cls.__annotations__.items():
+            for name, field_type in _collect_annotations(cls).items():
                 fields.append((name, NexType.to_circt(field_type)))
             cls._hw_type = hw.StructType.get(fields)
         
@@ -303,7 +316,7 @@ class Struct(NexValue, metaclass=StructMeta):
         if name.startswith('_') or name in ('value', 'type'):
             raise AttributeError(f"'{type(self).__name__}' has no attribute '{name}'")
         
-        annotations = getattr(self.__class__, '__annotations__', {})
+        annotations = _collect_annotations(self.__class__)
         
         if name not in annotations:
             raise AttributeError(f"'{type(self).__name__}' has no field '{name}'")

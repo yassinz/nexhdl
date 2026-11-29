@@ -163,7 +163,7 @@ class Union(NexValue, metaclass=UnionMeta):
         
         if isinstance(value, (circt.ir.Value, NexValue)):
             self._init_from_ir(value)
-        elif value is None and not kwargs:
+        elif (value is None or (isinstance(value, int) and value == 0)) and not kwargs:
             self._init_zero()
         elif kwargs:
             self._init_from_field(kwargs)
@@ -266,4 +266,35 @@ class Union(NexValue, metaclass=UnionMeta):
 
 
 class DynamicUnion(UnionType):
-     pass
+    """
+    A UnionType created from an IR type without a Python class.
+
+    Used by NexType.from_ir() when wrapping unknown union values.
+    """
+
+    @classmethod
+    def from_ir(cls, ir_type) -> 'DynamicUnion':
+        """
+        Create a DynamicUnion from a CIRCT UnionType.
+
+        Creates an anonymous Union class with the appropriate fields.
+        """
+        if not hw.UnionType.isinstance(ir_type):
+            raise TypeError(f"Expected hw.UnionType, got {ir_type}")
+
+        union_type = hw.UnionType(ir_type)
+
+        # Build annotations from IR type fields
+        annotations = {}
+        for field_name, field_type in union_type.get_fields():
+            annotations[field_name] = NexType.from_ir(field_type)
+
+        # Create anonymous class
+        class_name = f"Union_{hash(str(ir_type)) & 0xFFFF:04x}"
+        anon_class = type.__new__(UnionMeta, class_name, (Union,), {
+            '__annotations__': annotations,
+            '_cached_type': None,
+            '_hw_type': None,
+        })
+
+        return UnionType(anon_class)

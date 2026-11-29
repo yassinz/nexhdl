@@ -195,10 +195,11 @@ class ModuleMeta(type):
                         f"Available ports: {available}"
                     )
         
-        # If port values provided, create instance handle
-        if kwargs:
+        # If we are inside a hardware context, always create an instance handle
+        # (even for 0-input modules where kwargs is empty).
+        context = get_current_context()
+        if context is not None:
             temp = super().__call__()
-            context = get_current_context()
             temp.compile(context)
             handle = temp.hw_module.instance(**kwargs)
             handle._interfaces = getattr(cls, '_interfaces', {})

@@ -36,13 +36,19 @@ def hlmem_to_firmem(module):
             wuw = circt.ir.Attribute.parse("0 : i32")
             firmem = seq.firmem(mem_type, 1, 1, ruw, wuw, name=name)
 
-        for use in op.result.uses:
+        # Collect uses first to avoid mutating the use-list during iteration
+        uses = list(op.result.uses)
+        max_read_latency = None
+        for use in uses:
             user_op = use.owner
             if user_op.name == "seq.read":
                 with circt.ir.InsertionPoint(user_op):
                     address = user_op.addresses[0]
                     read_op = seq.firmem_read_port(firmem, address, clk, enable=user_op.rdEn)
-                firmem.owner.opview.readLatency = circt.ir.Attribute.parse(f"{user_op.latency.value} : i32")
+                # Track the maximum read latency across all read ports
+                latency_val = user_op.latency.value
+                if max_read_latency is None or latency_val > max_read_latency:
+                    max_read_latency = latency_val
                 user_op.result.replace_all_uses_with(read_op)
                 user_op.erase()
 
@@ -52,6 +58,10 @@ def hlmem_to_firmem(module):
                     write_op = seq.firmem_write_port(firmem, address, clk, user_op.inData, enable=user_op.wrEn)
                 firmem.owner.opview.writeLatency = circt.ir.Attribute.parse(f"{user_op.latency.value} : i32")
                 user_op.erase()
+
+        # Set readLatency once, using the maximum latency seen across all read ports
+        if max_read_latency is not None:
+            firmem.owner.opview.readLatency = circt.ir.Attribute.parse(f"{max_read_latency} : i32")
         
         op.erase()
 

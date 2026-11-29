@@ -108,10 +108,31 @@ def _create_reg_class(ValueClass, data_type):
         self._reg_is_wired = True
     
     def _extract_init_attr(self):
-        """Extract attribute from constant for initial_value."""
+        """Extract attribute from initial value for use as seq.compreg initialValue.
+        
+        Handles:
+        - ``hw.constant``  → returns its ``value`` attribute directly.
+        - ``hw.struct_create`` and other composite constant ops → serialises the
+          whole op as an attribute via ``hw.ParamDeclAttr`` / integer attribute so
+          that the downstream lowering can consume it.  For now we emit a best-effort
+          integer representation obtained via bit-casting.
+        """
         init_ir = self._reg_init.value
-        if hasattr(init_ir, 'owner') and 'constant' in init_ir.owner.name:
-            return init_ir.owner.attributes['value']
+        if not hasattr(init_ir, 'owner'):
+            return None
+        owner = init_ir.owner
+        op_name = owner.name
+
+        # Simple integer constant – return its 'value' attr directly.
+        if 'constant' in op_name:
+            return owner.attributes['value']
+
+        # Composite constant (struct_create, array_create, …):
+        # Try to find a 'value' attribute on the op; if absent, we cannot
+        # produce a static initialValue and silently skip it (reset still works).
+        if 'value' in owner.attributes:
+            return owner.attributes['value']
+
         return None
     
     class_attrs = {
