@@ -127,6 +127,14 @@ class InterfaceHandle:
         if name in self._ports:
             full_name = self._ports[name]
             return getattr(self._io, full_name)
+        # Fall back to methods/attributes defined on the interface class
+        interface_cls = object.__getattribute__(self, '_spec').interface_cls
+        attr = getattr(interface_cls, name, None)
+        if attr is not None:
+            import types
+            if isinstance(attr, types.FunctionType):
+                return attr.__get__(self, type(self))
+            return attr
         raise AttributeError(f"Interface '{self._name}' has no signal '{name}'")
 
     def __setattr__(self, name: str, value: Any):
@@ -185,6 +193,19 @@ class Interface(metaclass=InterfaceMeta):
     ```
     """
     _handle_class = InterfaceHandle
+
+    @classmethod
+    def __resolve_parameters__(cls, param_dict):
+        if hasattr(cls, '_generic_base') and hasattr(cls, '_type_args'):
+            new_args = [ParameterResolver.resolve(arg, param_dict) for arg in cls._type_args]
+            if new_args != list(cls._type_args):
+                result = cls._generic_base[tuple(new_args)] if len(new_args) > 1 else cls._generic_base[new_args[0]]
+                return result
+        if hasattr(cls, '__type_params__') and cls.__type_params__:
+            param_values = [param_dict.get(tp.__name__) for tp in cls.__type_params__]
+            if all(v is not None for v in param_values):
+                return cls[tuple(param_values)] if len(param_values) > 1 else cls[param_values[0]]
+        return cls
 
     @classmethod
     def create_handle(cls, name: str, port_spec: InterfacePort, io_ref) -> InterfaceHandle:
