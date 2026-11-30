@@ -334,17 +334,28 @@ class Array(NexValue):
 
     def __setitem__(self, index, element) -> None:
         """
-        In-place element update.  Only valid on plain (non-Reg, non-Wire) Arrays.
-        For Reg/Wire arrays use ``with_`` instead::
+        In-place element update.
 
-            r.next = r.with_(0, io.d)
+        On plain Arrays mutates ``_value`` directly.
+        On Reg/Wire-backed Arrays auto-detaches on the first write: the current
+        ``.value`` is snapshotted into ``_setitem_base``, subsequent writes chain
+        on that snapshot, and ``_reg_output_ir`` / ``_wire_output_ir`` are kept
+        in sync so that ``r.next = n`` picks up the final injected IR.
         """
         if hasattr(self, '_reg_output_ir') or hasattr(self, '_wire_output_ir'):
-            raise TypeError(
-                "Cannot use __setitem__ directly on a Reg/Wire-backed Array. "
-                "Use .with_(index, value) instead:\n"
-                "    r.next = r.with_(0, io.d)"
-            )
+            # First write: snapshot the live output as the base.
+            if not hasattr(self, '_setitem_base'):
+                self._setitem_base = Array(self.value, self._elem_type)
+            new_arr = self._setitem_base._inject(index, element)
+            self._setitem_base = new_arr
+            # Keep _reg/_wire output pointers in sync so .next / .assign see the result.
+            if hasattr(self, '_reg_output_ir'):
+                self._reg_output_ir = new_arr._value
+            else:
+                self._wire_output_ir = new_arr._value
+                self._wire_is_assigned = True
+            self._value = new_arr._value
+            return
         new_arr = self._inject(index, element)
         self._value = new_arr._value
     
