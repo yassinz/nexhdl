@@ -158,12 +158,12 @@ class Logic(NexValue):
     @property
     def width(self) -> int:
         """The bit width."""
-        return self._value.type.width
+        return self.value.type.width
     
     @property
     def si(self) -> 'Logic':
         """Return a signed view of this value."""
-        return Logic(self._value, signed=True)
+        return Logic(self.value, signed=True)
     
     def is_signed(self) -> bool:
         """Whether this value uses signed arithmetic."""
@@ -190,20 +190,20 @@ class Logic(NexValue):
     def _binary_op(self, op, other: T, reverse=False) -> 'Logic':
         """Perform a binary operation."""
         if reverse:
-            result = op(self._resolve_operand(other), self._value)
+            result = op(self._resolve_operand(other), self.value)
         else:
-            result = op(self._value, self._resolve_operand(other))
+            result = op(self.value, self._resolve_operand(other))
         return Logic(result)
     
     def _variadic_op(self, op, other: T) -> 'Logic':
         """Perform a variadic operation (add, mul, and, or, xor)."""
-        result = op((self._value, self._resolve_operand(other)))
+        result = op((self.value, self._resolve_operand(other)))
         return Logic(result)
     
     def _cmp_op(self, predicate: int, other: T) -> 'Logic':
         """Perform a comparison operation."""
         pred_attr = circt.ir.IntegerAttr.get(types.i(64), predicate)
-        result = comb.icmp(pred_attr, self._value, self._resolve_operand(other))
+        result = comb.icmp(pred_attr, self.value, self._resolve_operand(other))
         return Logic(result)
     
     # ==================== Arithmetic Operations ====================
@@ -322,7 +322,7 @@ class Logic(NexValue):
         """Concatenate: a @ b"""
         if not isinstance(other, Logic):
             raise TypeError(f"Concatenation requires Logic, got {type(other)}")
-        return Logic(comb.concat((self._value, other._value)))
+        return Logic(comb.concat((self.value, other.value)))
     
     # ==================== Indexing ====================
     
@@ -346,7 +346,7 @@ class Logic(NexValue):
             index += self.width
         if not 0 <= index < self.width:
             raise IndexError(f"Bit index {index} out of range for width {self.width}")
-        return Logic(comb.extract(types.i(1), self._value, index))
+        return Logic(comb.extract(types.i(1), self.value, index))
     
     def _slice(self, s: slice) -> 'Logic':
         """Extract a range of bits."""
@@ -370,7 +370,7 @@ class Logic(NexValue):
             raise IndexError(f"Start {start} must be less than stop {stop}")
         
         width = stop - start
-        return Logic(comb.extract(types.i(width), self._value, start))
+        return Logic(comb.extract(types.i(width), self.value, start))
     
     # ==================== Bit Manipulation ====================
     
@@ -382,7 +382,7 @@ class Logic(NexValue):
             return self
         
         padding = hw.constant(circt.ir.IntegerAttr.get(types.i(width - self.width), 0))
-        return Logic(comb.concat((padding, self._value)))
+        return Logic(comb.concat((padding, self.value)))
     
     def sext(self, width: int) -> 'Logic':
         """Sign-extend to width."""
@@ -391,9 +391,9 @@ class Logic(NexValue):
         if width == self.width:
             return self
         
-        sign_bit = comb.extract(types.i(1), self._value, self.width - 1)
+        sign_bit = comb.extract(types.i(1), self.value, self.width - 1)
         padding = comb.replicate(types.i(width - self.width), sign_bit)
-        return Logic(comb.concat((padding, self._value)))
+        return Logic(comb.concat((padding, self.value)))
     
     def trunc(self, width: int) -> 'Logic':
         """Truncate to width."""
@@ -401,19 +401,19 @@ class Logic(NexValue):
             raise ValueError(f"Cannot truncate to larger width")
         if width <= 0:
             raise ValueError(f"Width must be positive")
-        return Logic(comb.extract(types.i(width), self._value, 0))
+        return Logic(comb.extract(types.i(width), self.value, 0))
     
     def replicate(self, times: int) -> 'Logic':
         """Replicate the value times times."""
-        return Logic(comb.replicate(types.i(self.width * times), self._value))
+        return Logic(comb.replicate(types.i(self.width * times), self.value))
     
     def parity(self) -> 'Logic':
         """Compute parity (XOR of all bits)."""
-        return Logic(comb.parity(self._value))
+        return Logic(comb.parity(self.value))
 
     def reverse(self) -> 'Logic':
         """Reverse the order of bits."""
-        return Logic(comb.reverse(self._value))
+        return Logic(comb.reverse(self.value))
     
     # ==================== Iteration & Length ====================
 

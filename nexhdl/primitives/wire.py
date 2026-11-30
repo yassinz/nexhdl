@@ -63,13 +63,9 @@ def _create_wire_class(ValueClass, data_type):
         self._wire_is_assigned = True
     
     def value_getter(self):
-        # If source is a Wire or Reg, return its current (possibly updated) IR value
         src = self._wire_source
         if src is not None:
-            if hasattr(src, '_wire_output_ir'):
-                return src._wire_output_ir
-            if hasattr(src, '_reg_output_ir'):
-                return src._reg_output_ir
+            return src.value
         return self._wire_output_ir
 
     class_attrs = {

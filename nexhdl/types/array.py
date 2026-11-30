@@ -281,7 +281,7 @@ class Array(NexValue):
         actual_idx = comb.sub(size_minus_1, idx_value)
         
         # Get element and wrap with element type
-        result = hw.array_get(self._value, actual_idx)
+        result = hw.array_get(self.value, actual_idx)
         return self._elem_type(result)
     
     def __setitem__(self, index, element) -> None:
@@ -361,7 +361,7 @@ class Array(NexValue):
         actual_low_idx = hw.constant(circt.ir.IntegerAttr.get(idx_type, self._size - low - length))
         
         result_type = hw.ArrayType.get(self._elem_type.type, length)
-        result = hw.array_slice(self._value, actual_low_idx, result_type)
+        result = hw.array_slice(self.value, actual_low_idx, result_type)
         return Array(result, self._elem_type)
     
     @staticmethod

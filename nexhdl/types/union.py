@@ -255,7 +255,7 @@ class Union(NexValue, metaclass=UnionMeta):
         _, field_width = u_type.fields[name]
         
         # Extract bits and cast to proper type
-        storage_logic = Logic(self._value)
+        storage_logic = Logic(self.value)
         truncated = storage_logic.trunc(field_width)
         
         # Cast truncated bits to the field's actual type

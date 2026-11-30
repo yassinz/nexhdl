@@ -326,7 +326,7 @@ class Struct(NexValue, metaclass=StructMeta):
         field_type = annotations[name]
         
         result_circt_type = NexType.to_circt(field_type)
-        ir_value = hw.struct_extract(result_circt_type, self._value, field_index)
+        ir_value = hw.struct_extract(result_circt_type, self.value, field_index)
         
         nex_type = to_nex_type(field_type)
         return nex_type(ir_value)
