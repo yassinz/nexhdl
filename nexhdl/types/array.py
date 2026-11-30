@@ -284,70 +284,69 @@ class Array(NexValue):
         result = hw.array_get(self.value, actual_idx)
         return self._elem_type(result)
     
-    def __setitem__(self, index, element) -> None:
+    def _inject(self, index, element) -> 'Array':
         """
-        Set element at index (functional update - creates new array internally).
-        
-        Args:
-            index: int or Logic
-            element: New element value
+        Return a new plain Array with element at index replaced (copy-on-write).
+        Does NOT mutate self.
         """
         from .logic import Logic
-        
+
         required_bits = self._index_bits()
-        
+
         if isinstance(index, int):
             if not 0 <= index < self._size:
                 raise IndexError(f"Index {index} out of range [0, {self._size})")
             idx_type = circt.ir.IntegerType.get_signless(required_bits)
             idx_value = hw.constant(circt.ir.IntegerAttr.get(idx_type, index))
-        
         elif isinstance(index, Logic):
             if index.width != required_bits:
-                raise TypeError(
-                    f"Index width must be {required_bits}, got {index.width}"
-                )
+                raise TypeError(f"Index width must be {required_bits}, got {index.width}")
             idx_value = index.value
-        
         else:
             raise TypeError(f"Invalid index type: {type(index)}")
-        
-        # Transform logical index i to CIRCT index (size - 1 - i)
-        required_bits = self._index_bits()
+
         idx_type = circt.ir.IntegerType.get_signless(required_bits)
         size_minus_1 = hw.constant(circt.ir.IntegerAttr.get(idx_type, self._size - 1))
         actual_idx = comb.sub(size_minus_1, idx_value)
-        
+
         if not isinstance(element, NexValue):
             raise TypeError(f"Element must be NexValue, got {type(element)}")
-        
         if element.type != self._elem_type.type:
             raise TypeError(
-                f"Element type mismatch: expected {self._elem_type.type}, "
-                f"got {element.type}"
+                f"Element type mismatch: expected {self._elem_type.type}, got {element.type}"
             )
-        
-        # Functional update: use the current placeholder as the base so that
-        # replace_all_uses_with rewires it to new_ir without creating a self-cycle.
-        if hasattr(self, '_reg_output_ir'):
-            base_ir = self._reg_placeholder_ir
-            new_ir = hw.array_inject(base_ir, actual_idx, element.value)
-            base_ir.replace_all_uses_with(new_ir)
-            # Advance the placeholder so the next __setitem__ chains correctly.
-            self._reg_placeholder_ir = new_ir
-            self._reg_output_ir = new_ir
-            self._value = new_ir
-        elif hasattr(self, '_wire_output_ir'):
-            base_ir = self._wire_placeholder_ir
-            new_ir = hw.array_inject(base_ir, actual_idx, element.value)
-            base_ir.replace_all_uses_with(new_ir)
-            self._wire_placeholder_ir = new_ir
-            self._wire_output_ir = new_ir
-            self._wire_is_assigned = True
-            self._value = new_ir
-        else:
-            new_ir = hw.array_inject(self.value, actual_idx, element.value)
-            self._value = new_ir
+
+        new_ir = hw.array_inject(self.value, actual_idx, element.value)
+        return Array(new_ir, self._elem_type)
+
+    def with_(self, index, element) -> 'Array':
+        """
+        Return a new Array with element at index replaced.
+        Safe to use on Reg/Wire-backed arrays: reads the current .value
+        without mutating the Reg/Wire state.
+
+        Example::
+
+            with io.clk.posedge:
+                r.next = r.with_(0, io.d)
+        """
+        return self._inject(index, element)
+
+    def __setitem__(self, index, element) -> None:
+        """
+        In-place element update.  Only valid on plain (non-Reg, non-Wire) Arrays.
+        For Reg/Wire arrays use ``with_`` instead::
+
+            r.next = r.with_(0, io.d)
+        """
+        if hasattr(self, '_reg_output_ir') or hasattr(self, '_wire_output_ir'):
+            raise TypeError(
+                "Cannot use __setitem__ directly on a Reg/Wire-backed Array. "
+                "Use .with_(index, value) instead:\n"
+                "    r.next = r.with_(0, io.d)"
+            )
+        new_arr = self._inject(index, element)
+        self._value = new_arr._value
     
     def slice(self, low: int, length: int) -> 'Array':
         """
