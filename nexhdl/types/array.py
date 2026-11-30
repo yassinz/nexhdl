@@ -328,7 +328,14 @@ class Array(NexValue):
             )
         
         # Functional update
-        self._value = hw.array_inject(self._value, actual_idx, element.value)
+        new_ir = hw.array_inject(self.value, actual_idx, element.value)
+        self._value = new_ir
+        if hasattr(self, '_reg_output_ir'):
+            self._reg_placeholder_ir.replace_all_uses_with(new_ir)
+            self._reg_output_ir = new_ir
+        if hasattr(self, '_wire_output_ir'):
+            self._wire_placeholder_ir.replace_all_uses_with(new_ir)
+            self._wire_output_ir = new_ir
     
     def slice(self, low: int, length: int) -> 'Array':
         """

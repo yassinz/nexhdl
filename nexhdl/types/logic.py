@@ -93,6 +93,7 @@ class LogicType(NexType):
     
     def _create_constant(self, value: int) -> 'Logic':
         """Create a constant Logic value."""
+        check_int_range(value, self.bit_width, f"Logic[{self.bit_width}]")
         return Logic(hw.constant(circt.ir.IntegerAttr.get(self.type, value)))
     
     def __eq__(self, other):
