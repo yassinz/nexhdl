@@ -199,6 +199,22 @@ def test_map_errors():
     print()
 
 
+def test_map_direct_port_assignment():
+    """Test that assigning a Map directly to a port raises TypeError."""
+    class MapBug(Module):
+        key: INPUT[Logic[4]]
+        out: OUTPUT[Logic[32]]
+        def build(self, io):
+            lut = Map[4, 32]((1, 10), (2, 20), default=0)
+            io.out = lut
+
+    try:
+        MapBug().compile()
+        assert False, "Should have raised TypeError"
+    except TypeError as e:
+        assert "map[key]" in str(e).lower() or "map" in str(e).lower()
+
+
 if __name__ == "__main__":
     test_map_basic()
     test_map_explicit_key_type()
@@ -206,6 +222,7 @@ if __name__ == "__main__":
     test_map_with_array()
     test_map_simulation()
     test_map_errors()
+    test_map_direct_port_assignment()
     print("=" * 60)
     print("All Map tests passed!")
     print("=" * 60)

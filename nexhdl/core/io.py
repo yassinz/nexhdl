@@ -5,6 +5,7 @@ Provides controlled access to module ports with validation.
 """
 
 from nexhdl.types.base import NexValue
+from nexhdl.primitives.map import Map
 
 class IO:
     """
@@ -94,6 +95,11 @@ class IO:
         if port_type == 'output':
             target_type = self._types.get(name)
             if target_type:
+                if isinstance(value, Map):
+                    raise TypeError(
+                        f"Cannot assign Map directly to port '{name}'. "
+                        f"Use map[key] to look up a value first."
+                    )
                 if not isinstance(value, NexValue):
                     raise TypeError(
                         f"Cannot assign {type(value).__name__} to port '{name}' of module '{self._module_name}'.\n"
