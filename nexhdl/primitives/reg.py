@@ -117,10 +117,13 @@ def _create_reg_class(ValueClass, data_type):
           that the downstream lowering can consume it.  For now we emit a best-effort
           integer representation obtained via bit-casting.
         """
+        import circt.ir
         init_ir = self._reg_init.value
-        if not hasattr(init_ir, 'owner'):
+        if isinstance(init_ir, circt.ir.BlockArgument) or not hasattr(init_ir, 'owner'):
             return None
         owner = init_ir.owner
+        if isinstance(owner, circt.ir.Block):
+            return None
         op_name = owner.name
 
         # Simple integer constant – return its 'value' attr directly.
