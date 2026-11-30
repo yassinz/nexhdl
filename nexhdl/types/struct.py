@@ -291,7 +291,12 @@ class Struct(NexValue, metaclass=StructMeta):
         """Get the CIRCT hw.StructType."""
         if cls._hw_type is None:
             fields = []
-            for name, field_type in _collect_annotations(cls).items():
+            # Prefer own __annotations__ when they already contain all fields
+            # (set by ParameterizedMeta.__getitem__ which flattens the MRO);
+            # fall back to the full MRO walk for non-parameterized structs.
+            own = cls.__dict__.get('__annotations__', {})
+            annotations = own if own else _collect_annotations(cls)
+            for name, field_type in annotations.items():
                 fields.append((name, NexType.to_circt(field_type)))
             cls._hw_type = hw.StructType.get(fields)
         

@@ -6,7 +6,7 @@ import types
 from circt.dialects import hw
 
 from .ports import PortDirection
-from ..parameters import ParameterizedNamespace, ParameterResolver, Param, specialize_function
+from ..parameters import ParameterizedNamespace, ParameterResolver, Param, specialize_function, specialize_descriptor
 from ..types.base import to_nex_type
 
 
@@ -129,18 +129,18 @@ class ModuleMeta(type):
             if hasattr(cls, key):
                 new_namespace[key] = getattr(cls, key)
         
-        # Resolve class attributes (constants, types, expressions)
+        _SKIP = frozenset(('inputs', 'outputs', 'ports', '_port_type_objs', '_interfaces'))
+
         for key, value in cls.__dict__.items():
-            if key.startswith('__') or key in param_dict:
+            if key.startswith('__') or key in param_dict or key in _SKIP:
                 continue
-            if not isinstance(value, types.FunctionType):
-                new_namespace[key] = ParameterResolver.resolve(value, extended_params)
-                extended_params[key] = new_namespace[key]
-        
-        # Specialize methods with resolved parameters
-        for key, value in cls.__dict__.items():
             if isinstance(value, types.FunctionType):
                 new_namespace[key] = specialize_function(value, extended_params)
+            elif isinstance(value, (staticmethod, classmethod, property)):
+                new_namespace[key] = specialize_descriptor(value, extended_params)
+            else:
+                new_namespace[key] = ParameterResolver.resolve(value, extended_params)
+                extended_params[key] = new_namespace[key]
         
         # Resolve port types
         if hasattr(cls, '_port_type_objs'):

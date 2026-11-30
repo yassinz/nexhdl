@@ -3,12 +3,28 @@ Parameterized Metaclass - For generic types
 """
 
 from abc import ABCMeta
-from typing import Any, Dict
+from typing import Any, Dict, TypeVar
 import functools
 import types
 
 from .proxy import ParameterProxy
 from .resolver import ParameterResolver
+
+
+def specialize_descriptor(value, param_dict: dict):
+    """Specialize a @staticmethod, @classmethod, or @property descriptor."""
+    if isinstance(value, staticmethod):
+        return staticmethod(specialize_function(value.__func__, param_dict))
+    if isinstance(value, classmethod):
+        return classmethod(specialize_function(value.__func__, param_dict))
+    if isinstance(value, property):
+        return property(
+            specialize_function(value.fget, param_dict) if value.fget else None,
+            specialize_function(value.fset, param_dict) if value.fset else None,
+            specialize_function(value.fdel, param_dict) if value.fdel else None,
+            value.__doc__,
+        )
+    return None
 
 
 def specialize_function(func: types.FunctionType, param_dict: dict) -> types.FunctionType:
@@ -145,27 +161,34 @@ class ParameterizedMeta(ABCMeta):
             **extended_params,
         }
         
-        # Resolve class attributes (constants, types, expressions)
+        _SKIP = frozenset(('__dict__', '__weakref__', '__annotations__',
+                           '_cached_type', '_hw_type', '__type_params__'))
+
         for key, value in cls.__dict__.items():
-            if key in ('__dict__', '__weakref__', '__annotations__', 
-                      '_cached_type', '_hw_type', '__type_params__') or key in extended_params:
+            if key in _SKIP or key in extended_params:
                 continue
-            if not isinstance(value, types.FunctionType):
-                new_namespace[key] = ParameterResolver.resolve(value, extended_params)
-                extended_params[key] = new_namespace[key]
-        
-        # Specialize methods with resolved parameters
-        for key, value in cls.__dict__.items():
             if isinstance(value, types.FunctionType):
                 new_namespace[key] = specialize_function(value, extended_params)
-        
-        # Resolve annotations
-        if hasattr(cls, '__annotations__'):
+            elif isinstance(value, (staticmethod, classmethod, property)):
+                new_namespace[key] = specialize_descriptor(value, extended_params)
+            else:
+                new_namespace[key] = ParameterResolver.resolve(value, extended_params)
+                extended_params[key] = new_namespace[key]
+
+        # Resolve annotations across the full MRO (subclass wins) so inherited
+        # fields from generic bases are resolved in one shot.
+        # Skip when any param is still abstract (TypeVar / ParameterProxy) — that
+        # happens at class-definition time (e.g. class Derived[W](Base[W])) and
+        # the annotations cannot be resolved yet; concrete specialization will do it.
+        if all(not isinstance(v, (ParameterProxy, TypeVar))
+               for v in extended_params.values()):
+            merged: dict = {}
+            for klass in reversed(cls.__mro__):
+                merged.update(klass.__dict__.get('__annotations__', {}))
             new_namespace['__annotations__'] = ParameterResolver.resolve_annotations(
-                cls.__annotations__, extended_params
+                merged, extended_params
             )
-        
-        # Create new class using the SAME metaclass
+
         return type(cls)(class_name, (cls,), new_namespace)
     
     def __resolve_parameters__(cls, param_dict: Dict[str, Any]):
