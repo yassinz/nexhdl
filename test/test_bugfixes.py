@@ -289,7 +289,33 @@ def test_logic_reverse_operators():
 
 
 # =====================================================================
-# E. NexType Equality & Array.concat on Nested Arrays
+# E. Top-level module name excluded from nested deduplication
+# =====================================================================
+
+def test_nested_module_name_collision_with_toplevel():
+    """A nested class with the same name as the top-level must get a unique CIRCT symbol."""
+    def make_sub():
+        class Foo(Module):
+            a: INPUT[Logic[8]]
+            out: OUTPUT[Logic[8]]
+            def build(self, io):
+                io.out = io.a + 1
+        return Foo
+
+    SubFoo = make_sub()
+
+    class Foo(Module):
+        a: INPUT[Logic[8]]
+        out: OUTPUT[Logic[8]]
+        def build(self, io):
+            io.out = SubFoo(a=io.a).out
+
+    # Must not raise a CIRCT verification error due to duplicate '@Foo' symbol
+    Foo().compile()
+
+
+# =====================================================================
+# F. NexType Equality & Array.concat on Nested Arrays
 # =====================================================================
 
 def test_nextype_equality_and_nested_array_concat():
@@ -337,4 +363,5 @@ if __name__ == "__main__":
     test_logic_subtraction_overflow_behavior()
     test_logic_reverse_operators()
     test_nextype_equality_and_nested_array_concat()
+    test_nested_module_name_collision_with_toplevel()
     

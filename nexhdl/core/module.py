@@ -65,13 +65,14 @@ class Module(metaclass=ModuleMeta):
                     self.hw_module = context.instances[cls_id]
                     self.is_compiled = True
                     return
-                # Deduplicate CIRCT module name if another class already claimed it
-                used_names = {hw_mod.name for hw_mod in context.instances.values()}
+                # Deduplicate CIRCT module name against all already-claimed names
+                used_names = {hw_mod.name for hw_mod in context.instances.values()} | getattr(global_ctx, '_used_names', set())
                 circt_name = self.name
                 suffix = 1
                 while circt_name in used_names:
                     circt_name = f"{self.name}_{suffix}"
                     suffix += 1
+                global_ctx._used_names.add(circt_name)
                 insertion_point = circt.ir.InsertionPoint.at_block_begin(self.model.body)
             else:
                 # Top-level compilation - create new context
@@ -81,6 +82,7 @@ class Module(metaclass=ModuleMeta):
                 self.model = circt.ir.Module.create()
                 self._context.model = self.model
                 circt_name = self.name
+                global_ctx._used_names = {circt_name}
                 insertion_point = circt.ir.InsertionPoint(self.model.body)
             
             with insertion_point:

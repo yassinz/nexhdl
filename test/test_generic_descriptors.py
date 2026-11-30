@@ -73,9 +73,13 @@ def test_derived_struct_field_widths():
 
 
 def test_derived_struct_instantiation():
-    d = Derived[8](x=Logic[8](1), y=Logic[8](2))
-    assert d.x.value is not None
-    assert d.y.value is not None
+    import circt.ir
+
+    module = circt.ir.Module.create()
+    with circt.ir.InsertionPoint(module.body):
+        d = Derived[8](x=Logic[8](1), y=Logic[8](2))
+        assert d.x.value is not None
+        assert d.y.value is not None
 
 
 
