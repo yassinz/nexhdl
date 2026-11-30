@@ -7,6 +7,7 @@ from circt.passmanager import PassManager
 import circt
 import io
 
+from ..types.clock import Clock, Reset
 from ..types.base import to_nex_type, NexType
 from ..simulation import Simulator
 from .meta import ModuleMeta
@@ -126,8 +127,15 @@ class Module(metaclass=ModuleMeta):
         insertion_point = circt.ir.InsertionPoint(self.hw_module.entry_block)
         with insertion_point, CompilationContextManager(self._context):
             # Run build with TraceVars to capture names
-            with TraceVars():
-                self.build(io)
+            # Isolate this module's build from any parent clock/reset contexts
+            saved_clocks, Clock.ACTIVE_CLOCKS = Clock.ACTIVE_CLOCKS, []
+            saved_resets, Reset.ACTIVE_RESETS = Reset.ACTIVE_RESETS, []
+            try:
+                with TraceVars():
+                    self.build(io)
+            finally:
+                Clock.ACTIVE_CLOCKS = saved_clocks
+                Reset.ACTIVE_RESETS = saved_resets
             
             io.check_complete()
             

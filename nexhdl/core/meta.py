@@ -131,7 +131,7 @@ class ModuleMeta(type):
         
         # Resolve class attributes (constants, types, expressions)
         for key, value in cls.__dict__.items():
-            if (key.startswith('_') and key != '__init__') or key in param_dict:
+            if key.startswith('__') or key in param_dict:
                 continue
             if not isinstance(value, types.FunctionType):
                 new_namespace[key] = ParameterResolver.resolve(value, extended_params)
