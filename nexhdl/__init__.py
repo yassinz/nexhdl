@@ -2,7 +2,7 @@
 NexHDL - A clean, composable HDL type system
 """
 
-__version__ = "0.1.0"
+__version__ = "0.1.5"
 
 # Initialize CIRCT context management
 import circt
