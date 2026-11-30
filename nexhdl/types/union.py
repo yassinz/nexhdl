@@ -68,8 +68,8 @@ class UnionType(NexType):
     def union_class(self):
         return self._union_class
     
-    def __call__(self, value=None, **kwargs) -> 'Union':
-        return self._union_class(value, **kwargs)
+    def __call__(self, _ir_value=None, **kwargs) -> 'Union':
+        return self._union_class(_ir_value, **kwargs)
     
     def __repr__(self):
         # For dynamic unions, show field names
@@ -153,7 +153,7 @@ class Union(NexValue, metaclass=UnionMeta):
         
         return cls
     
-    def __init__(self, value=None, **kwargs):
+    def __init__(self, _ir_value=None, **kwargs):
         # Check if this is a generic class without parameters
         if hasattr(self.__class__, '__type_params__') and self.__class__.__type_params__:
             raise TypeError(
@@ -161,15 +161,15 @@ class Union(NexValue, metaclass=UnionMeta):
                 f"Use {self.__class__.__name__}[...] with concrete type parameters."
             )
         
-        if isinstance(value, (circt.ir.Value, NexValue)):
-            self._init_from_ir(value)
-        elif (value is None or (isinstance(value, int) and value == 0)) and not kwargs:
+        if isinstance(_ir_value, (circt.ir.Value, NexValue)):
+            self._init_from_ir(_ir_value)
+        elif (_ir_value is None or (isinstance(_ir_value, int) and _ir_value == 0)) and not kwargs:
             self._init_zero()
         elif kwargs:
             self._init_from_field(kwargs)
         else:
             raise TypeError(
-                f"Cannot create {type(self).__name__} from {type(value)}. "
+                f"Cannot create {type(self).__name__} from {type(_ir_value)}. "
                 f"Use keyword arguments or a CIRCT value."
             )
     
@@ -239,7 +239,7 @@ class Union(NexValue, metaclass=UnionMeta):
         return self.__class__._nex_type
     
     def __getattr__(self, name: str):
-        if name.startswith('_') or name in ('value', 'type'):
+        if name.startswith('_') or name == 'type':
              raise AttributeError(f"'{type(self).__name__}' has no attribute '{name}'")
              
         annotations = getattr(self.__class__, '__annotations__', {})

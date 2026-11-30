@@ -141,8 +141,7 @@ class Module(metaclass=ModuleMeta):
             
             # Generate output
             results = [io.outputs[name].value for name, _ in self.outputs]
-            if results:
-                hw.output(results)
+            hw.output(results)
     
     @property
     def module(self):

@@ -111,18 +111,18 @@ class StructType(NexType):
         """The underlying Struct class."""
         return self._struct_class
     
-    def __call__(self, value=None, **kwargs) -> 'Struct':
+    def __call__(self, _ir_value=None, **kwargs) -> 'Struct':
         """
         Create a Struct instance.
         
         Args:
-            value: circt.ir.Value to wrap, or None
+            _ir_value: circt.ir.Value to wrap, or None
             **kwargs: Field values for construction
         
         Returns:
             Struct instance
         """
-        return self._struct_class(value, **kwargs)
+        return self._struct_class(_ir_value, **kwargs)
     
     def __resolve_parameters__(self, param_dict):
         """Resolve parameters in StructType."""
@@ -211,12 +211,12 @@ class Struct(NexValue, metaclass=StructMeta):
         
         return cls
     
-    def __init__(self, value=None, **kwargs):
+    def __init__(self, _ir_value=None, **kwargs):
         """
         Initialize a struct.
         
         Args:
-            value: circt.ir.Value or NexValue to wrap, or None
+            _ir_value: circt.ir.Value or NexValue to wrap, or None
             **kwargs: Field values for construction
         """
         # Check if this is a generic class without parameters
@@ -226,15 +226,15 @@ class Struct(NexValue, metaclass=StructMeta):
                 f"Use {self.__class__.__name__}[...] with concrete type parameters."
             )
         
-        if isinstance(value, (circt.ir.Value, NexValue)):
-            self._init_from_ir(value)
-        elif (value is None or (isinstance(value, int) and value == 0)) and not kwargs:
+        if isinstance(_ir_value, (circt.ir.Value, NexValue)):
+            self._init_from_ir(_ir_value)
+        elif (_ir_value is None or (isinstance(_ir_value, int) and _ir_value == 0)) and not kwargs:
             self._init_zero()
         elif kwargs:
             self._init_from_fields(kwargs)
         else:
             raise TypeError(
-                f"Cannot create {type(self).__name__} from {type(value)}. "
+                f"Cannot create {type(self).__name__} from {type(_ir_value)}. "
                 f"Use keyword arguments or a CIRCT value."
             )
     
@@ -313,7 +313,7 @@ class Struct(NexValue, metaclass=StructMeta):
         Returns the field wrapped in the appropriate type.
         """
         # Avoid recursion for internal attributes
-        if name.startswith('_') or name in ('value', 'type'):
+        if name.startswith('_') or name == 'type':
             raise AttributeError(f"'{type(self).__name__}' has no attribute '{name}'")
         
         annotations = _collect_annotations(self.__class__)

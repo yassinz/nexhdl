@@ -34,6 +34,7 @@ def specialize_function(func: types.FunctionType, param_dict: dict) -> types.Fun
     new_func = types.FunctionType(
         func.__code__, new_globals, func.__name__, func.__defaults__, new_closure
     )
+    new_func.__kwdefaults__ = func.__kwdefaults__
     return functools.update_wrapper(new_func, func)
 
 

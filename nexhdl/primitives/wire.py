@@ -33,6 +33,8 @@ def _create_wire_class(ValueClass, data_type):
         # Get IR value
         if hasattr(value, '_wire_output_ir'):
             val_ir = value._wire_output_ir
+        elif hasattr(value, '_reg_output_ir'):
+            val_ir = value._reg_output_ir
         elif isinstance(value, NexValue):
             val_ir = value.value
         elif isinstance(value, int):
@@ -55,12 +57,24 @@ def _create_wire_class(ValueClass, data_type):
         # Replace placeholder with real value
         self._wire_placeholder_ir.replace_all_uses_with(val_ir)
         self._value = val_ir
+        # Store the source object so value property can resolve lazily
+        self._wire_source = value
         self._wire_output_ir = val_ir
         self._wire_is_assigned = True
     
+    def value_getter(self):
+        # If source is a Wire or Reg, return its current (possibly updated) IR value
+        src = self._wire_source
+        if src is not None:
+            if hasattr(src, '_wire_output_ir'):
+                return src._wire_output_ir
+            if hasattr(src, '_reg_output_ir'):
+                return src._reg_output_ir
+        return self._wire_output_ir
+
     class_attrs = {
         'assign': property(assign_getter, assign_setter),
-        'value': property(lambda self: self._wire_output_ir),
+        'value': property(value_getter),
     }
     
     if hasattr(ValueClass, '__annotations__'):
@@ -95,6 +109,7 @@ class WireType:
         instance._wire_output_ir = placeholder.value
         instance._wire_data_type = self._data_type
         instance._wire_is_assigned = False
+        instance._wire_source = None
         
         if name:
             instance.set_name(name)
