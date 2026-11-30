@@ -327,15 +327,27 @@ class Array(NexValue):
                 f"got {element.type}"
             )
         
-        # Functional update
-        new_ir = hw.array_inject(self.value, actual_idx, element.value)
-        self._value = new_ir
+        # Functional update: use the current placeholder as the base so that
+        # replace_all_uses_with rewires it to new_ir without creating a self-cycle.
         if hasattr(self, '_reg_output_ir'):
-            self._reg_placeholder_ir.replace_all_uses_with(new_ir)
+            base_ir = self._reg_placeholder_ir
+            new_ir = hw.array_inject(base_ir, actual_idx, element.value)
+            base_ir.replace_all_uses_with(new_ir)
+            # Advance the placeholder so the next __setitem__ chains correctly.
+            self._reg_placeholder_ir = new_ir
             self._reg_output_ir = new_ir
-        if hasattr(self, '_wire_output_ir'):
-            self._wire_placeholder_ir.replace_all_uses_with(new_ir)
+            self._value = new_ir
+        elif hasattr(self, '_wire_output_ir'):
+            base_ir = self._wire_placeholder_ir
+            new_ir = hw.array_inject(base_ir, actual_idx, element.value)
+            base_ir.replace_all_uses_with(new_ir)
+            self._wire_placeholder_ir = new_ir
             self._wire_output_ir = new_ir
+            self._wire_is_assigned = True
+            self._value = new_ir
+        else:
+            new_ir = hw.array_inject(self.value, actual_idx, element.value)
+            self._value = new_ir
     
     def slice(self, low: int, length: int) -> 'Array':
         """

@@ -57,8 +57,9 @@ def _create_wire_class(ValueClass, data_type):
         # Replace placeholder with real value
         self._wire_placeholder_ir.replace_all_uses_with(val_ir)
         self._value = val_ir
-        # Store the source object so value property can resolve lazily
-        self._wire_source = value
+        # Only store source for lazy resolution when it's a Wire or Reg
+        if hasattr(value, '_wire_output_ir') or hasattr(value, '_reg_output_ir'):
+            self._wire_source = value
         self._wire_output_ir = val_ir
         self._wire_is_assigned = True
     
