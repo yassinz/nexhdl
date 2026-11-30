@@ -12,8 +12,6 @@ from ..types.base import NexType, NexValue
 class HWModule:
     """Low-level wrapper around CIRCT hw.module."""
     
-    instance_idx = 0
-    
     def __init__(self, name, ports, private=False, external=False):
         self.name = name
         hw_ports = [hw.ModulePort(circt.ir.StringAttr.get(n), t, d) 
@@ -69,8 +67,10 @@ class HWModule:
                 ) from None
             args.append(arg.value)
         
-        idx = HWModule.instance_idx
-        HWModule.instance_idx += 1
+        from .context import get_current_context
+        ctx = get_current_context()
+        idx = ctx.instance_idx
+        ctx.instance_idx += 1
         
         results = hw.instance(
             self.output_types,

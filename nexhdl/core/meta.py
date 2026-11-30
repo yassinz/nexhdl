@@ -37,7 +37,18 @@ class ModuleMeta(type):
             return super().__new__(cls, name, bases, namespace)
         
         from ..interfaces.base import InterfacePort, Interface, InterfaceRole
-        
+
+        # Forbid inheriting ports from a concrete Module base.
+        # Ports must be declared on the class itself; silent inheritance
+        # causes hard-to-debug mismatches between the declared ports and
+        # the build() body.
+        for base in bases:
+            if hasattr(base, '_port_type_objs') and base._port_type_objs:
+                raise TypeError(
+                    f"Module '{name}' inherits from '{base.__name__}' which already defines ports. "
+                    f"Port inheritance is not supported; redeclare all ports on '{name}'."
+                )
+
         for port_name, annotation in namespace.get('__annotations__', {}).items():
             # Check if annotation is an Interface or InterfacePort
             if isinstance(annotation, type) and issubclass(annotation, Interface):

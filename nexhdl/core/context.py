@@ -12,6 +12,7 @@ class CompilationContext:
     def __init__(self):
         self.model = None
         self.instances = {}
+        self.instance_idx = 0
 
 
 class ScopeContext:
