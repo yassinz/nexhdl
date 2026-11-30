@@ -59,10 +59,18 @@ class Module(metaclass=ModuleMeta):
                 self._context = ScopeContext(global_ctx)
                 
                 self.model = context.model
-                if self.name in context.instances:
-                    self.hw_module = context.instances[self.name]
+                cls_id = id(type(self))
+                if cls_id in context.instances:
+                    self.hw_module = context.instances[cls_id]
                     self.is_compiled = True
                     return
+                # Deduplicate CIRCT module name if another class already claimed it
+                used_names = {hw_mod.name for hw_mod in context.instances.values()}
+                circt_name = self.name
+                suffix = 1
+                while circt_name in used_names:
+                    circt_name = f"{self.name}_{suffix}"
+                    suffix += 1
                 insertion_point = circt.ir.InsertionPoint.at_block_begin(self.model.body)
             else:
                 # Top-level compilation - create new context
@@ -71,6 +79,7 @@ class Module(metaclass=ModuleMeta):
                 
                 self.model = circt.ir.Module.create()
                 self._context.model = self.model
+                circt_name = self.name
                 insertion_point = circt.ir.InsertionPoint(self.model.body)
             
             with insertion_point:
@@ -79,10 +88,10 @@ class Module(metaclass=ModuleMeta):
                          for name, direction in self.ports]
                 
                 has_build = hasattr(self, 'build')
-                self.hw_module = HWModule(self.name, ports, is_nested, external=not has_build)
+                self.hw_module = HWModule(circt_name, ports, is_nested, external=not has_build)
                 
                 if is_nested:
-                    self._context.instances[self.name] = self.hw_module
+                    self._context.instances[cls_id] = self.hw_module
                 
                 # Build module body if build method exists
                 if has_build:
