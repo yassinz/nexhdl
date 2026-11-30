@@ -20,6 +20,7 @@ class HWModule:
         type_attr = circt.ir.TypeAttr.get(module_type)
         
         self.module_type = hw.ModuleType(type_attr.value)
+        self._output_nex_types = None  # Set by Module after construction
         
         if external:
             # External module - no body
@@ -84,10 +85,13 @@ class HWModule:
         
         results = results if isinstance(results, circt.ir.OpResultList) else [results]
         
-        # Wrap outputs with proper types
+        # Wrap outputs with proper types, preserving original NexHDL types
         values = []
-        for val in results:
-            nex_type = NexType.from_ir(val.type)
+        for i, val in enumerate(results):
+            if self._output_nex_types is not None:
+                nex_type = self._output_nex_types[i]
+            else:
+                nex_type = NexType.from_ir(val.type)
             values.append(nex_type(val))
         
         return InstanceHandle(self.name, self.output_names, values, inputs=kwargs)

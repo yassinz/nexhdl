@@ -90,6 +90,9 @@ class Module(metaclass=ModuleMeta):
                 
                 has_build = hasattr(self, 'build')
                 self.hw_module = HWModule(circt_name, ports, is_nested, external=not has_build)
+                self.hw_module._output_nex_types = [
+                    to_nex_type(self._port_type_objs[name]) for name, _ in self.outputs
+                ]
                 
                 if is_nested:
                     self._context.instances[cls_id] = self.hw_module
