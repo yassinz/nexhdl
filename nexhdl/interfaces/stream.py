@@ -37,8 +37,9 @@ class StreamHandle(InterfaceHandle):
           - INPUT[Stream]  on submodule → parent drives its valid/data → writable only
         """
         from ..core.instance import InstanceHandle
-        if isinstance(self._io, InstanceHandle):
-            return self._spec.is_output   # submodule output → parent reads it
+        from ..interfaces.channel import _WireProxy
+        if isinstance(self._io, (InstanceHandle, _WireProxy)):
+            return self._spec.is_output   # submodule/channel output → readable
         return self._spec.is_input        # own INPUT port   → data flows in, readable
 
     @property
