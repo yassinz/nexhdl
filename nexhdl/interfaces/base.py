@@ -156,20 +156,17 @@ class InterfaceHandle:
             
         port_defs = getattr(self._spec.interface_cls, '_port_defs', {})
         for port_name, port_dir in port_defs.items():
-            is_self_output = (
-                port_dir.direction == hw.ModulePortDirection.OUTPUT and not self._spec.is_flipped
-            ) or (
-                port_dir.direction == hw.ModulePortDirection.INPUT and self._spec.is_flipped
-            )
-            
-            if is_self_output:
-                # Drive other with self
-                val = getattr(self, port_name)
-                setattr(other, port_name, val)
-            else:
-                # Drive self with other
-                val = getattr(other, port_name)
-                setattr(self, port_name, val)
+            is_iface_output = port_dir.direction == hw.ModulePortDirection.OUTPUT
+            # After flattening, a signal is an 'input' port (readable) when:
+            #   iface OUTPUT + not flipped, OR iface INPUT + flipped (XNOR)
+            self_readable = not (is_iface_output ^ self._spec.is_flipped)
+            other_readable = not (is_iface_output ^ other._spec.is_flipped)
+
+            if self_readable and not other_readable:
+                setattr(other, port_name, getattr(self, port_name))
+            elif other_readable and not self_readable:
+                setattr(self, port_name, getattr(other, port_name))
+            # If both or neither are readable, skip (ambiguous or same-direction connect)
 
     def __rshift__(self, other: 'InterfaceHandle'):
         """Pipe operator: producer >> consumer."""
