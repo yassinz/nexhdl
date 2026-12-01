@@ -378,16 +378,12 @@ if __name__ == "__main__":
     test_simulator_run_after_tick_and_high_clock()
     test_stream_submodule_piping_and_interface_kwarg()
     test_stream_connect_rejects_reversed_direction()
-    test_io_stream_mismatch_raises_type_error()
-    test_stream_submodule_arg_name_mismatch_raises_type_error()
-    test_logic_literal_and_unary_minus_bounds()
-    test_logic_literal_with_width()
-    test_logic_literal_unsigned_with_width()
-    test_logic_subtraction_negative_bounds()
-    test_logic_unary_minus_overflow_behavior()
-    test_logic_literal_overflow_behavior()
-    test_logic_subtraction_overflow_behavior()
+    test_logic_hashable_in_set_and_dict()
+    test_negative_integer_range_check_exact()
     test_logic_reverse_operators()
-    test_nextype_equality_and_nested_array_concat()
     test_nested_module_name_collision_with_toplevel()
+    test_nextype_equality_and_nested_array_concat()
+    test_struct_unaligned_field_layout()
+
+
     
