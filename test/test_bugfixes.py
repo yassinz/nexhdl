@@ -372,6 +372,58 @@ def test_struct_unaligned_field_layout():
     assert result[1] == {'a': 0xABCDEF, 'b': 0x11}
 
 
+# =====================================================================
+# H. Struct.get_hw_type() dropping inherited fields on non-parameterized subclasses
+# =====================================================================
+
+def test_non_parameterized_struct_inheritance_get_hw_type():
+    """Non-parameterized Struct subclasses must include inherited fields in get_hw_type()."""
+    class BasePoint(Struct):
+        x: Logic[32]
+
+    class Point3D(BasePoint):
+        y: Logic[32]
+        z: Logic[32]
+
+    class Point4D(Point3D):
+        w: Logic[16]
+
+    class NarrowXPoint(BasePoint):
+        x: Logic[8]
+        y: Logic[8]
+
+    class BaseGeneric[W](Struct):
+        x: Logic[W]
+
+    class ConcreteFromGeneric(BaseGeneric[16]):
+        y: Logic[8]
+
+    class TestStructInherit(Module):
+        out: OUTPUT[Point3D]
+        out4: OUTPUT[Point4D]
+        narrow: OUTPUT[NarrowXPoint]
+        from_gen: OUTPUT[ConcreteFromGeneric]
+
+        def build(self, io):
+            io.out = Point3D(x=1, y=2, z=3)
+            io.out4 = Point4D(x=10, y=20, z=30, w=40)
+            io.narrow = NarrowXPoint(x=5, y=6)
+            io.from_gen = ConcreteFromGeneric(x=100, y=7)
+
+    TestStructInherit().compile()
+    assert Point3D.get_hw_type() == Point3D._nex_type.type
+    assert Point4D.get_hw_type() == Point4D._nex_type.type
+    assert NarrowXPoint.get_hw_type() == NarrowXPoint._nex_type.type
+    assert ConcreteFromGeneric.get_hw_type() == ConcreteFromGeneric._nex_type.type
+
+    with TestStructInherit().simulate() as sim:
+        sim.step()
+        assert sim.io.out == {'x': 1, 'y': 2, 'z': 3}
+        assert sim.io.out4 == {'x': 10, 'y': 20, 'z': 30, 'w': 40}
+        assert sim.io.narrow == {'x': 5, 'y': 6}
+        assert sim.io.from_gen == {'x': 100, 'y': 7}
+
+
 if __name__ == "__main__":
     test_vcd_array_index_order_and_alignment_stride()
     test_simulator_run_after_tick_and_high_clock()
@@ -383,6 +435,7 @@ if __name__ == "__main__":
     test_nested_module_name_collision_with_toplevel()
     test_nextype_equality_and_nested_array_concat()
     test_struct_unaligned_field_layout()
+    test_non_parameterized_struct_inheritance_get_hw_type()
 
 
     
