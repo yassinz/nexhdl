@@ -31,13 +31,18 @@ def _create_wire_class(ValueClass, data_type):
             raise ValueError("Cannot assign a Wire to itself.")
         if self._wire_is_assigned:
             raise RuntimeError("Wire can only be assigned once.")
-        
-        # Get IR value
-        if hasattr(value, '_wire_output_ir'):
-            val_ir = value._wire_output_ir
-        elif hasattr(value, '_reg_output_ir'):
-            val_ir = value._reg_output_ir
-        elif isinstance(value, NexValue):
+
+        # Reject cyclic Wire chains (e.g., w1.assign = w2; w2.assign = w1)
+        cur = value
+        seen = set()
+        while hasattr(cur, '_wire_source') and id(cur) not in seen:
+            if cur is self:
+                raise ValueError("Cyclic Wire assignment detected.")
+            seen.add(id(cur))
+            cur = cur._wire_source
+
+        # Get IR value (always resolve via .value so chained Wires/Regs aren't stale)
+        if isinstance(value, NexValue):
             val_ir = value.value
         elif isinstance(value, int):
             if not isinstance(self._wire_data_type, LogicType):
@@ -66,10 +71,16 @@ def _create_wire_class(ValueClass, data_type):
         self._wire_is_assigned = True
     
     def value_getter(self):
-        src = self._wire_source
-        if src is not None:
-            return src.value
-        return self._wire_output_ir
+        cur = self
+        seen = set()
+        while hasattr(cur, '_wire_source') and cur._wire_source is not None:
+            if id(cur) in seen:
+                raise ValueError("Cyclic Wire assignment detected.")
+            seen.add(id(cur))
+            cur = cur._wire_source
+        if hasattr(cur, '_wire_output_ir'):
+            return cur._wire_output_ir
+        return cur.value
 
     class_attrs = {
         'assign': property(assign_getter, assign_setter),

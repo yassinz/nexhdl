@@ -417,7 +417,7 @@ class Array(NexValue):
         total_size = sum(a._size for a in arrays)
         
         result_type = hw.ArrayType.get(elem_type.type, total_size)
-        result = hw.array_concat(result_type, [a._value for a in arrays])
+        result = hw.array_concat(result_type, [a.value for a in arrays])
         return Array(result, elem_type)
     
     def __len__(self):

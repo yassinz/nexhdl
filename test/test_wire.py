@@ -164,6 +164,147 @@ def test_wire_int_to_struct_error():
         m.compile()
 
 
+def test_wire_chained_assignments():
+    """Chained Wire assignments must resolve the final driver, not stale placeholders."""
+    class WireChain(Module):
+        a: INPUT[Logic[32]]
+        out1: OUTPUT[Logic[32]]
+        out2: OUTPUT[Logic[32]]
+
+        def build(self, io):
+            w1 = Wire[Logic[32]]()
+            w2 = Wire[Logic[32]]()
+            w3 = Wire[Logic[32]]()
+            w4 = Wire[Logic[32]]()
+
+            io.out1 = w3 + 1
+            io.out2 = w4 + 2
+
+            w1.assign = w2
+            w2.assign = io.a
+            w3.assign = w1      # Assigned after w2.assign; must not see stale placeholder
+            w4.assign = w3
+
+    m = WireChain()
+    m.compile()
+    with m.simulate() as sim:
+        sim.io.a = 41
+        sim.step()
+        assert sim.io.out1 == 42
+        assert sim.io.out2 == 43
+
+
+def test_wire_chained_before_and_after_root_assignment():
+    """Chained Wires wired both before and after the root Wire is assigned resolve properly."""
+    class MixedOrderChain(Module):
+        a: INPUT[Logic[32]]
+        out: OUTPUT[Logic[32]]
+
+        def build(self, io):
+            w1 = Wire[Logic[32]]()
+            w2 = Wire[Logic[32]]()
+            w3 = Wire[Logic[32]]()
+            w4 = Wire[Logic[32]]()
+
+            io.out = w4 + 1
+            w1.assign = w2
+            w3.assign = w1      # Before w2 is assigned
+            w2.assign = io.a    # Root assigned now
+            w4.assign = w3      # After w2 is assigned
+
+    m = MixedOrderChain()
+    m.compile()
+    with m.simulate() as sim:
+        sim.io.a = 99
+        sim.step()
+        assert sim.io.out == 100
+
+
+def test_wire_chained_from_reg_before_reg_next():
+    """Wire assigned from a Reg before reg.next must propagate the register output to downstream Wires."""
+    class RegWireChain(Module):
+        clk: INPUT[Clock]
+        rst: INPUT[Reset]
+        a: INPUT[Logic[32]]
+        out: OUTPUT[Logic[32]]
+
+        def build(self, io):
+            r = Reg[Logic[32]](init=0)
+            w1 = Wire[Logic[32]]()
+            w2 = Wire[Logic[32]]()
+
+            io.out = w2 + 1
+            w1.assign = r
+            with io.clk.posedge, io.rst.negedge:
+                r.next = io.a
+            w2.assign = w1
+
+    m = RegWireChain()
+    m.compile()
+    with m.simulate() as sim:
+        sim.io.rst = 0
+        sim.tick()
+        sim.io.rst = 1
+        sim.io.a = 41
+        sim.tick()
+        assert sim.io.out == 42
+
+
+def test_wire_chained_array_concat():
+    """Chained Array Wires must work with Array.concat without stale _value."""
+    class ArrayWireChain(Module):
+        a: INPUT[Array[2, Logic[8]]]
+        out: OUTPUT[Array[4, Logic[8]]]
+
+        def build(self, io):
+            w1 = Wire[Array[2, Logic[8]]]()
+            w2 = Wire[Array[2, Logic[8]]]()
+            w3 = Wire[Array[2, Logic[8]]]()
+
+            w1.assign = w2
+            w2.assign = io.a
+            w3.assign = w1
+            io.out = Array.concat(w3, w1)
+
+    m = ArrayWireChain()
+    m.compile()
+    with m.simulate() as sim:
+        sim.io.a = [10, 20]
+        sim.step()
+        assert sim.io.out == [10, 20, 10, 20]
+
+
+def test_wire_cyclic_assignment_raises():
+    """Multi-wire cyclic assignments must raise ValueError instead of RecursionError."""
+    class TwoWireCycle(Module):
+        out: OUTPUT[Logic[8]]
+
+        def build(self, io):
+            w1 = Wire[Logic[8]]()
+            w2 = Wire[Logic[8]]()
+            w1.assign = w2
+            w2.assign = w1
+            io.out = w1
+
+    with pytest.raises(ValueError, match="Cyclic Wire assignment"):
+        TwoWireCycle().compile()
+
+    class ThreeWireCycle(Module):
+        out: OUTPUT[Logic[8]]
+
+        def build(self, io):
+            w1 = Wire[Logic[8]]()
+            w2 = Wire[Logic[8]]()
+            w3 = Wire[Logic[8]]()
+            w1.assign = w2
+            w2.assign = w3
+            w3.assign = w1
+            io.out = w1
+
+    with pytest.raises(ValueError, match="Cyclic Wire assignment"):
+        ThreeWireCycle().compile()
+
+
 if __name__ == "__main__":
     test_wire()
     test_wire_with_struct()
