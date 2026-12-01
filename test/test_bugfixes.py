@@ -347,6 +347,32 @@ def test_nextype_equality_and_nested_array_concat():
 
 
 
+# =====================================================================
+# G. get_storage_layout struct field-order mismatch
+# =====================================================================
+
+def test_struct_unaligned_field_layout():
+    """get_storage_layout must iterate struct fields in reverse (MSB-first) order,
+    matching read_value/write_value, so array stride equals actual field footprint."""
+    class Pair24_8(Struct):
+        a: Logic[24]  # size=3, align=4 → needs padding when not first
+        b: Logic[8]
+
+    class ArrOfStructs(Module):
+        inp: INPUT[Array[2, Pair24_8]]
+        out: OUTPUT[Array[2, Pair24_8]]
+        def build(self, io):
+            io.out = io.inp
+
+    with ArrOfStructs().simulate() as sim:
+        sim.io.inp = [{'a': 0x123456, 'b': 0x78}, {'a': 0xABCDEF, 'b': 0x11}]
+        sim.step()
+        result = sim.io.out
+
+    assert result[0] == {'a': 0x123456, 'b': 0x78}
+    assert result[1] == {'a': 0xABCDEF, 'b': 0x11}
+
+
 if __name__ == "__main__":
     test_vcd_array_index_order_and_alignment_stride()
     test_simulator_run_after_tick_and_high_clock()

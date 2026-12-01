@@ -41,11 +41,11 @@ def get_storage_layout(t: Type) -> tuple[int, int]:
         stride = _align(elem_size, elem_align)
         return arr.size * stride, elem_align
 
-    # Struct: fields at aligned offsets, final size aligned
+    # Struct: fields at aligned offsets in reverse order (MSB-first packing), final size aligned
     if hw.StructType.isinstance(t):
         st = hw.StructType(t)
         size, max_align = 0, 1
-        for _, ftype in st.get_fields():
+        for _, ftype in reversed(st.get_fields()):
             fsize, falign = get_storage_layout(ftype)
             size = _align(size, falign) + fsize
             max_align = max(max_align, falign)
