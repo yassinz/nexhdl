@@ -222,7 +222,8 @@ class Logic(NexValue):
         return self._binary_op(op, other)
     
     def __floordiv__(self, other: T) -> 'Logic':
-        return self._binary_op(comb.divu, other)
+        op = comb.divs if self._signed else comb.divu
+        return self._binary_op(op, other)
     
     def __mod__(self, other: T) -> 'Logic':
         op = comb.mods if self._signed else comb.modu
@@ -294,7 +295,8 @@ class Logic(NexValue):
         return self._binary_op(op, other, reverse=True)
 
     def __rfloordiv__(self, other: T) -> 'Logic':
-        return self._binary_op(comb.divu, other, reverse=True)
+        op = comb.divs if self._signed else comb.divu
+        return self._binary_op(op, other, reverse=True)
 
     def __rmod__(self, other: T) -> 'Logic':
         op = comb.mods if self._signed else comb.modu
