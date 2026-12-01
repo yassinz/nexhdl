@@ -32,8 +32,9 @@ class PortDirection:
             return InterfacePort(type_obj, role=role)
 
         if isinstance(type_obj, InterfacePort):
-            role = InterfaceRole.OUTPUT if cls._direction == hw.ModulePortDirection.OUTPUT else InterfaceRole.INPUT
-            return InterfacePort(type_obj.interface_cls, role=role)
+            if cls._direction == hw.ModulePortDirection.INPUT:
+                return type_obj.flipped
+            return type_obj
 
         return cls(to_nex_type(type_obj))
     

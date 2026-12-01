@@ -27,6 +27,8 @@ def _create_wire_class(ValueClass, data_type):
     
     def assign_setter(self, value):
         """Assign value to the wire."""
+        if value is self:
+            raise ValueError("Cannot assign a Wire to itself.")
         if self._wire_is_assigned:
             raise RuntimeError("Wire can only be assigned once.")
         
@@ -122,6 +124,20 @@ class WireType:
         return f"Wire[{self._data_type}]"
 
 
+class _InterfaceWireFactory:
+    """Factory returned by Wire[Interface] to instantiate an InterfaceChannel."""
+
+    def __init__(self, interface_cls):
+        self._interface_cls = interface_cls
+
+    def __call__(self, name: str = "chan"):
+        from ..interfaces.channel import InterfaceChannel
+        return InterfaceChannel(self._interface_cls, name=name)
+
+    def __repr__(self):
+        return f"Wire[{self._interface_cls.__name__}]"
+
+
 class Wire:
     """
     **Wire factory: Wire[T]()**
@@ -132,6 +148,7 @@ class Wire:
     wire_logic = Wire[Logic[32]]()
     wire_array = Wire[Array[8, Logic[32]]]()
     wire_struct = Wire[Point]()
+    wire_stream = Wire[Stream[Logic[32]]]()
 
     # Assign value
     wire_logic.assign = 42
@@ -143,5 +160,10 @@ class Wire:
     def __init__(self):
         raise TypeError("Wire is not instantiable. Use Wire[T]() instead.")
     
-    def __class_getitem__(cls, data_type) -> WireType:
+    def __class_getitem__(cls, data_type):
+        from ..interfaces.base import Interface
+        if isinstance(data_type, type) and issubclass(data_type, Interface):
+            if data_type.__dict__.get('__type_params__'):
+                raise TypeError(f"Generic interface {data_type.__name__} needs parameters")
+            return _InterfaceWireFactory(data_type)
         return WireType(data_type)

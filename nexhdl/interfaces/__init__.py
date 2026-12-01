@@ -14,6 +14,7 @@ from .stream import (
     StreamHandle,
 )
 from .channel import (
+    InterfaceChannel,
     StreamChannel,
 )
 
@@ -25,5 +26,6 @@ __all__ = [
     'InterfaceRole',
     'Stream',
     'StreamHandle',
+    'InterfaceChannel',
     'StreamChannel',
 ]

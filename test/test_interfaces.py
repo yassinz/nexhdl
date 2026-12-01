@@ -216,6 +216,241 @@ def test_stream_channel_internal():
         assert sim.io.result == 101
 
 
+def test_generic_stream_in_parameterized_module():
+    """Generic modules using Stream[T] and Stream[DATA_T] resolve all flattened ports."""
+    class GenericPassthrough[DATA_T](Module):
+        inp: INPUT[Stream[DATA_T]]
+        out: OUTPUT[Stream[DATA_T]]
+
+        def build(self, io):
+            io.inp >> io.out
+
+    mod = GenericPassthrough[Logic[16]]()
+    with mod.simulate() as sim:
+        sim.io.inp_valid = 1
+        sim.io.inp_data = 0x1234
+        sim.io.out_ready = 1
+        sim.step()
+        assert sim.io.out_valid == 1
+        assert sim.io.out_data == 0x1234
+        assert sim.io.inp_ready == 1
+
+
+def test_interface_inheritance_and_nesting():
+    """Interfaces support MRO inheritance, @property descriptors, and nested sub-interfaces."""
+    class AxiStream[U](Stream[U]):
+        last: OUTPUT[Logic[1]]
+
+        @property
+        def last_fire(self):
+            return self.fire & self.last
+
+    class DuplexBus[W](Interface):
+        req: OUTPUT[AxiStream[Logic[W]]]
+        resp: INPUT[Stream[Logic[W]]]
+
+    assert INPUT[DuplexBus[8].flipped].is_output
+    assert OUTPUT[DuplexBus[8].flipped].is_input
+
+    class Client(Module):
+        bus: OUTPUT[DuplexBus[8]]
+        saw_last: OUTPUT[Logic[1]]
+        resp_val: OUTPUT[Logic[8]]
+
+        def build(self, io):
+            io.bus.req.push(Logic[8](0xAB), enable=1)
+            io.bus.req.last = Logic[1](1)
+            io.saw_last = io.bus.req.last_fire
+            io.resp_val = io.bus.resp.pop(enable=1)
+
+    class Server(Module):
+        bus: INPUT[DuplexBus[8]]
+
+        def build(self, io):
+            io.bus.req.ready = Logic[1](1)
+            io.bus.resp.push(io.bus.req.data + 1, enable=io.bus.req.valid & io.bus.req.last)
+
+    class Top(Module):
+        saw_last: OUTPUT[Logic[1]]
+        resp_val: OUTPUT[Logic[8]]
+
+        def build(self, io):
+            cli = Client()
+            srv = Server()
+            cli.bus >> srv.bus
+            io.saw_last = cli.saw_last
+            io.resp_val = cli.resp_val
+
+    top = Top()
+    with top.simulate() as sim:
+        sim.step()
+        assert sim.io.saw_last == 1
+        assert sim.io.resp_val == 0xAC
+
+
+def test_auto_wired_submodules_and_instance_fire():
+    """Omitted submodule interface ports auto-wire for >> and direct kwarg binding, and .fire works on instances."""
+    class Source(Module):
+        clk: INPUT[Clock]
+        rst: INPUT[Reset]
+        out: OUTPUT[Stream[Logic[16]]]
+
+        def build(self, io):
+            cnt = Reg[Logic[16]](init=5)
+            io.out.push(cnt, enable=1)
+            with io.clk.posedge, io.rst.negedge:
+                cnt.next = Mux[Logic[16]](io.out.fire, cnt + 1, cnt)
+
+    class Sink(Module):
+        clk: INPUT[Clock]
+        rst: INPUT[Reset]
+        inp: INPUT[Stream[Logic[16]]]
+        val: OUTPUT[Logic[16]]
+
+        def build(self, io):
+            r = Reg[Logic[16]](init=0)
+            io.inp.pop(enable=1)
+            io.val = r
+            with io.clk.posedge, io.rst.negedge:
+                r.next = Mux[Logic[16]](io.inp.fire, io.inp.data, r)
+
+    class TopPipe(Module):
+        clk: INPUT[Clock]
+        rst: INPUT[Reset]
+        val: OUTPUT[Logic[16]]
+        fired: OUTPUT[Logic[1]]
+
+        def build(self, io):
+            src = Source(clk=io.clk, rst=io.rst)
+            snk = Sink(clk=io.clk, rst=io.rst)
+            src.out >> snk.inp
+            io.val = snk.val
+            io.fired = src.out.fire & snk.inp.fire
+
+    top = TopPipe()
+    with top.simulate() as sim:
+        sim.io.rst = 0; sim.tick(); sim.io.rst = 1
+        sim.step()
+        assert sim.io.fired == 1
+        sim.tick()
+        assert sim.io.val == 5
+        sim.tick()
+        assert sim.io.val == 6
+
+    class TopDirectKwarg(Module):
+        clk: INPUT[Clock]
+        rst: INPUT[Reset]
+        val: OUTPUT[Logic[16]]
+
+        def build(self, io):
+            src = Source(clk=io.clk, rst=io.rst)
+            snk = Sink(clk=io.clk, rst=io.rst, inp=src.out)
+            io.val = snk.val
+
+    top2 = TopDirectKwarg()
+    with top2.simulate() as sim:
+        sim.io.rst = 0; sim.tick(); sim.io.rst = 1
+        sim.tick()
+        assert sim.io.val == 5
+
+
+def test_wire_interface_channel_and_error_guards():
+    """Wire[Interface]() and StreamChannel[T]() enforce directionality and wire modules cleanly."""
+    class CustomBus(Interface):
+        req: OUTPUT[Logic[8]]
+        ack: INPUT[Logic[1]]
+
+    class DriverMod(Module):
+        bus: OUTPUT[CustomBus]
+        ack_seen: OUTPUT[Logic[1]]
+
+        def build(self, io):
+            io.bus.req = Logic[8](42)
+            io.ack_seen = io.bus.ack
+
+    class RecvMod(Module):
+        bus: INPUT[CustomBus]
+        req_seen: OUTPUT[Logic[8]]
+
+        def build(self, io):
+            io.bus.ack = Logic[1](1)
+            io.req_seen = io.bus.req
+
+    class TopWireBus(Module):
+        req_seen: OUTPUT[Logic[8]]
+        ack_seen: OUTPUT[Logic[1]]
+
+        def build(self, io):
+            bus = Wire[CustomBus]()
+            drv = DriverMod(bus=bus)
+            rcv = RecvMod(bus=bus)
+            io.req_seen = rcv.req_seen
+            io.ack_seen = drv.ack_seen
+
+    top = TopWireBus()
+    with top.simulate() as sim:
+        sim.step()
+        assert sim.io.req_seen == 42
+        assert sim.io.ack_seen == 1
+
+    # StreamChannel enforces direction on push/pop and >>
+    class BadChannelWrite(Module):
+        out: OUTPUT[Logic[8]]
+
+        def build(self, io):
+            ch = StreamChannel[Logic[8]]()
+            ch.out.push(Logic[8](1))
+            io.out = ch.out.data
+
+    with pytest.raises(TypeError, match="Cannot call push\\(\\) on stream source"):
+        BadChannelWrite().compile()
+
+    # Connecting two outputs must fail instead of silently skipping
+    class SameDirBundle(Module):
+        a: OUTPUT[CustomBus]
+        b: OUTPUT[CustomBus]
+
+        def build(self, io):
+            io.a >> io.b
+
+    with pytest.raises(TypeError, match="both sides drive"):
+        SameDirBundle().compile()
+
+    # Unconnected omitted submodule interface raises descriptive error
+    class UnconnectedSub(Module):
+        clk: INPUT[Clock]
+        rst: INPUT[Reset]
+        out: OUTPUT[Stream[Logic[8]]]
+
+        def build(self, io):
+            io.out.push(Logic[8](0))
+
+    class ForgotConnect(Module):
+        clk: INPUT[Clock]
+        rst: INPUT[Reset]
+        dummy: OUTPUT[Logic[1]]
+
+        def build(self, io):
+            _ = UnconnectedSub(clk=io.clk, rst=io.rst)
+            io.dummy = Logic[1](0)
+
+    with pytest.raises(RuntimeError, match="UnconnectedSub\\.out\\.ready"):
+        ForgotConnect().compile()
+
+    # Self-assigning a Wire raises ValueError instead of RecursionError
+    class SelfAssignWire(Module):
+        out: OUTPUT[Logic[8]]
+
+        def build(self, io):
+            w = Wire[Logic[8]]()
+            w.assign = w
+            io.out = w
+
+    with pytest.raises(ValueError, match="Cannot assign a Wire to itself"):
+        SelfAssignWire().compile()
+
+
+
 if __name__ == "__main__":
     test_interface_definition()
     test_stream_module_ports()
@@ -223,4 +458,7 @@ if __name__ == "__main__":
     test_parameterized_stream_struct()
     test_stream_connect_syntax()
     test_stream_channel_internal()
+    test_interface_inheritance_and_nesting()
+    test_generic_stream_in_parameterized_module()
+    test_wire_interface_channel_and_error_guards()
     

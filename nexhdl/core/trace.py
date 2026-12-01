@@ -32,8 +32,9 @@ class TraceVars:
         return self._trace
     
     def _update_names(self):
+        from ..interfaces.channel import InterfaceChannel
         for name, value in self.local_vars.items():
-            if isinstance(value, NexValue):
+            if isinstance(value, (NexValue, InterfaceChannel)):
                 value.set_name(name)
     
     def __enter__(self):

@@ -6,66 +6,69 @@ from typing import Any
 from ..core.ports import INPUT, OUTPUT
 from ..types.logic import Logic
 from ..types.base import NexValue
-from .base import Interface, InterfacePort, InterfaceHandle, InterfaceRole
+from .base import Interface, InterfaceHandle
 
 
 class StreamHandle(InterfaceHandle):
     """
-    Handle for Stream interfaces in module build().
+    Handle for Stream interfaces in module build(), on submodule instances,
+    and on channels.
 
-    From the module's perspective:
-    - OUTPUT[Stream[T]]: this module is the producer  → drives valid/data, reads ready
-    - INPUT[Stream[T]]:  this module is the consumer  → reads valid/data, drives ready
+    Data source (reads valid/data, drives ready):
+      - INPUT[Stream[T]] on IO (inside module build)
+      - OUTPUT[Stream[T]] on a submodule InstanceHandle
+      - channel.out / channel.source
 
-    From a submodule instance's perspective it is the opposite:
-    - OUTPUT[Stream[T]] on the submodule → the parent reads valid/data, drives ready
-    - INPUT[Stream[T]]  on the submodule → the parent drives valid/data, reads ready
+    Data sink (drives valid/data, reads ready):
+      - OUTPUT[Stream[T]] on IO (inside module build)
+      - INPUT[Stream[T]] on a submodule InstanceHandle
+      - channel.inp / channel.sink
     """
 
     @property
     def _is_data_source(self) -> bool:
         """
-        True when valid/data are *readable* on this handle (i.e. we can read
-        them to wire them somewhere else).
-
-        Inside build() with an IO object:
-          - INPUT[Stream]  → flipped → valid/data are input ports  → readable ✓
-          - OUTPUT[Stream] → not flipped → valid/data are output ports → writable only
-
-        For a submodule InstanceHandle the roles flip again:
-          - OUTPUT[Stream] on submodule → parent reads its valid/data → readable ✓
-          - INPUT[Stream]  on submodule → parent drives its valid/data → writable only
+        True when valid/data are received (readable) and ready is driven by this handle.
         """
-        from ..core.instance import InstanceHandle
-        from ..interfaces.channel import _WireProxy
-        if isinstance(self._io, (InstanceHandle, _WireProxy)):
-            return self._spec.is_output   # submodule/channel output → readable
-        return self._spec.is_input        # own INPUT port   → data flows in, readable
+        return not self._leaves["valid"].is_driver
 
     @property
     def fire(self) -> Logic:
         return self.valid & self.ready
 
     def push(self, data: Any, enable: Any = None):
-        """Drive data onto the stream (producer side)."""
-        valid_val = Logic[1](1) if enable is None else (
-            Logic[1](enable) if isinstance(enable, int) else enable
+        """Drive data onto the stream (sink/producer-port side)."""
+        if self._is_data_source:
+            raise TypeError(
+                f"Cannot call push() on stream source {self!r}: "
+                f"valid/data are read-only on this side."
+            )
+        valid_val = (
+            Logic[1](1)
+            if enable is None
+            else (Logic[1](enable) if isinstance(enable, int) else enable)
         )
         self.valid = valid_val
         self.data = data
 
     def pop(self, enable: Any = None) -> NexValue:
-        """Assert ready to accept data (consumer side). Returns data."""
-        ready_val = Logic[1](1) if enable is None else (
-            Logic[1](enable) if isinstance(enable, int) else enable
+        """Assert ready to accept data (source/consumer-port side). Returns data."""
+        if not self._is_data_source:
+            raise TypeError(
+                f"Cannot call pop() on stream sink {self!r}: "
+                f"ready is read-only on this side."
+            )
+        ready_val = (
+            Logic[1](1)
+            if enable is None
+            else (Logic[1](enable) if isinstance(enable, int) else enable)
         )
         self.ready = ready_val
         return self.data
 
-    def connect(self, other: 'StreamHandle'):
+    def connect(self, other: "StreamHandle"):
         """
-        Connect self (source) to other (sink).
-        self must be a data source; other must be a data sink.
+        Connect self (stream source) to other (stream sink).
         """
         if not isinstance(other, StreamHandle):
             return super().connect(other)
@@ -76,11 +79,9 @@ class StreamHandle(InterfaceHandle):
                 f"left side must be a stream source and right side must be a stream sink."
             )
 
-        other.valid = self.valid
-        other.data  = self.data
-        self.ready  = other.ready
+        super().connect(other)
 
-    def __rshift__(self, other: 'StreamHandle'):
+    def __rshift__(self, other: "StreamHandle"):
         self.connect(other)
         return other
 
@@ -99,8 +100,9 @@ class Stream[T](Interface):
     Consumer (INPUT[Stream[T]]):
       valid: INPUT   data: INPUT   ready: OUTPUT
     """
+
     _handle_class = StreamHandle
 
     valid: OUTPUT[Logic[1]]
     ready: INPUT[Logic[1]]
-    data:  OUTPUT[T]
+    data: OUTPUT[T]

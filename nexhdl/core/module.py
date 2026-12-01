@@ -155,6 +155,12 @@ class Module(metaclass=ModuleMeta):
             
             for wire in self._context.wires:
                 if not wire._wire_is_assigned:
+                    hint = getattr(wire, '_iface_port_hint', None)
+                    if hint:
+                        raise RuntimeError(
+                            f"Interface input '{hint}' inside module '{self.name}' was never connected. "
+                            f"Connect the interface using '>>' or pass it when instantiating the submodule."
+                        )
                     name = getattr(wire, '_nex_name', None) or 'unnamed'
                     raise RuntimeError(
                         f"Wire '{name}' inside module '{self.name}' was created but never assigned. "

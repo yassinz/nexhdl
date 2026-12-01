@@ -177,7 +177,6 @@ def test_stream_submodule_piping_and_interface_kwarg():
 
         def build(self, io):
             cons = ConsumerMod(clk=io.clk, rst=io.rst, inp=io.inp)
-            io.inp.ready = cons.inp.ready
             io.result = cons.received
 
     top2 = TopPassInput()

@@ -51,7 +51,7 @@ from .interfaces import (
     Interface, Bundle,
     InterfacePort, InterfaceHandle, InterfaceRole,
     Stream, StreamHandle,
-    StreamChannel,
+    InterfaceChannel, StreamChannel,
 )
 
 from .simulation import Simulator
@@ -80,7 +80,7 @@ __all__ = [
     'Interface', 'Bundle',
     'InterfacePort', 'InterfaceHandle', 'InterfaceRole',
     'Stream', 'StreamHandle',
-    'StreamChannel',
+    'InterfaceChannel', 'StreamChannel',
 
     # Primitives
     'Reg', 'Wire', 'Mux', 'Map', 'Mem', 'Fifo',
