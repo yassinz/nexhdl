@@ -337,25 +337,34 @@ class Array(NexValue):
         In-place element update.
 
         On plain Arrays mutates ``_value`` directly.
-        On Reg/Wire-backed Arrays auto-detaches on the first write: the current
-        ``.value`` is snapshotted into ``_setitem_base``, subsequent writes chain
-        on that snapshot, and ``_reg_output_ir`` / ``_wire_output_ir`` are kept
-        in sync so that ``r.next = n`` picks up the final injected IR.
+        On Wire-backed Arrays: accumulates injections then routes the result
+        through ``wire.assign`` so the placeholder is properly replaced.
+        On Reg-backed Arrays: accumulates injections then routes the result
+        through ``reg.next`` so a ``seq.compreg`` is properly created.
         """
-        if hasattr(self, '_reg_output_ir') or hasattr(self, '_wire_output_ir'):
-            # First write: snapshot the live output as the base.
+        if hasattr(self, '_wire_output_ir'):
+            # Accumulate on a plain snapshot so we can call assign= once.
             if not hasattr(self, '_setitem_base'):
-                self._setitem_base = Array(self.value, self._elem_type)
-            new_arr = self._setitem_base._inject(index, element)
-            self._setitem_base = new_arr
-            # Keep _reg/_wire output pointers in sync so .next / .assign see the result.
-            if hasattr(self, '_reg_output_ir'):
-                self._reg_output_ir = new_arr._value
-            else:
-                self._wire_output_ir = new_arr._value
-                self._wire_is_assigned = True
-            self._value = new_arr._value
+                # Snapshot the current placeholder value as the base.
+                self._setitem_base = Array(self._wire_placeholder_ir, self._elem_type)
+            self._setitem_base = self._setitem_base._inject(index, element)
+            # Route through assign= which calls replace_all_uses_with.
+            # Temporarily clear _wire_is_assigned so assign= doesn't reject us.
+            self._wire_is_assigned = False
+            self.assign = self._setitem_base
             return
+
+        if hasattr(self, '_reg_output_ir'):
+            # Accumulate on a plain snapshot so we can call next= once.
+            if not hasattr(self, '_setitem_base'):
+                self._setitem_base = Array(self._reg_placeholder_ir, self._elem_type)
+            self._setitem_base = self._setitem_base._inject(index, element)
+            # Route through next= which creates seq.compreg.
+            # Temporarily clear _reg_is_wired so next= doesn't reject us.
+            self._reg_is_wired = False
+            self.next = self._setitem_base
+            return
+
         new_arr = self._inject(index, element)
         self._value = new_arr._value
     
