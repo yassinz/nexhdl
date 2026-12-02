@@ -298,8 +298,7 @@ class Simulator:
         """Export CIRCT module to LLVM IR string with an optimized run loop."""
         buffer = io.StringIO()
         circt.export_llvm_ir(module, buffer)
-        ir = buffer.getvalue().replace("nocreateundeforpoison", "")
-        ir = ir.replace("captures(none)", "nocapture")
+        ir = buffer.getvalue()
 
         # Injected high-performance run loop
         ir += f"""
