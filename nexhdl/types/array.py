@@ -337,36 +337,62 @@ class Array(NexValue):
         In-place element update.
 
         On plain Arrays mutates ``_value`` directly.
-        On Wire-backed Arrays: accumulates injections then routes the result
-        through ``wire.assign`` so the placeholder is properly replaced.
-        On Reg-backed Arrays: accumulates injections then routes the result
-        through ``reg.next`` so a ``seq.compreg`` is properly created.
+        On Wire/Reg-backed Arrays: accumulates injections into ``_setitem_base``
+        (seeded from a fresh zero snapshot, NOT the placeholder) and defers the
+        single ``assign=`` / ``next=`` call to ``_flush_setitem``, which is
+        invoked by the module build machinery after ``build()`` returns.
         """
         if hasattr(self, '_wire_output_ir'):
-            # Accumulate on a plain snapshot so we can call assign= once.
             if not hasattr(self, '_setitem_base'):
-                # Snapshot the current placeholder value as the base.
-                self._setitem_base = Array(self._wire_placeholder_ir, self._elem_type)
+                # Seed from a fresh zero value – NOT _wire_placeholder_ir –
+                # so the placeholder is never embedded inside val_ir.
+                self._setitem_base = self.type_like()._create_zero()
             self._setitem_base = self._setitem_base._inject(index, element)
-            # Route through assign= which calls replace_all_uses_with.
-            # Temporarily clear _wire_is_assigned so assign= doesn't reject us.
-            self._wire_is_assigned = False
-            self.assign = self._setitem_base
             return
 
         if hasattr(self, '_reg_output_ir'):
-            # Accumulate on a plain snapshot so we can call next= once.
             if not hasattr(self, '_setitem_base'):
-                self._setitem_base = Array(self._reg_placeholder_ir, self._elem_type)
+                # Seed from a fresh zero value – NOT _reg_placeholder_ir –
+                # so the placeholder is never embedded inside the compreg input.
+                self._setitem_base = self.type_like()._create_zero()
+                # Snapshot clock/reset context so _flush_setitem can restore it.
+                from ..types.clock import Clock, Reset
+                self._setitem_clock = list(Clock.ACTIVE_CLOCKS)
+                self._setitem_reset = list(Reset.ACTIVE_RESETS)
             self._setitem_base = self._setitem_base._inject(index, element)
-            # Route through next= which creates seq.compreg.
-            # Temporarily clear _reg_is_wired so next= doesn't reject us.
-            self._reg_is_wired = False
-            self.next = self._setitem_base
             return
 
         new_arr = self._inject(index, element)
         self._value = new_arr._value
+
+    def _flush_setitem(self) -> None:
+        """
+        Finalise a deferred Wire/Reg array update.
+
+        Called once by the module build machinery after ``build()`` returns so
+        that ``assign=`` / ``next=`` is invoked exactly once, avoiding both the
+        self-loop (Wire) and the stale-placeholder (Reg) bugs.
+        """
+        if not hasattr(self, '_setitem_base'):
+            return
+        base = self._setitem_base
+        del self._setitem_base  # prevent double-flush
+
+        if hasattr(self, '_wire_output_ir'):
+            self._wire_is_assigned = False
+            self.assign = base
+        elif hasattr(self, '_reg_output_ir'):
+            from ..types.clock import Clock, Reset
+            saved_clocks = Clock.ACTIVE_CLOCKS
+            saved_resets = Reset.ACTIVE_RESETS
+            Clock.ACTIVE_CLOCKS = self._setitem_clock
+            Reset.ACTIVE_RESETS = self._setitem_reset
+            try:
+                self._reg_is_wired = False
+                self.next = base
+            finally:
+                Clock.ACTIVE_CLOCKS = saved_clocks
+                Reset.ACTIVE_RESETS = saved_resets
     
     def slice(self, low: int, length: int) -> 'Array':
         """

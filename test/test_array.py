@@ -155,6 +155,51 @@ def test_array_alu():
 
 
 
+def test_reg_array_setitem():
+    """Regression: multiple arr[i] = ... on a Reg must not produce stale reads."""
+    class RegArraySetitem(Module):
+        clk: INPUT[Clock]
+        out0: OUTPUT[Logic[8]]
+        out1: OUTPUT[Logic[8]]
+
+        def build(self, io):
+            arr = Reg[Array[4, Logic[8]]]()
+            io.out0 = arr[0]
+            io.out1 = arr[1]
+            with io.clk.posedge:
+                arr[0] = arr[0] + 1
+                arr[1] = arr[1] + 2
+
+    with RegArraySetitem().simulate() as sim:
+        sim.tick()
+        sim.tick()
+        assert sim.io.out0 == 2, f"expected 2, got {sim.io.out0}"
+        assert sim.io.out1 == 4, f"expected 4, got {sim.io.out1}"
+
+
+def test_wire_array_setitem():
+    """Regression: multiple arr[i] = ... on a Wire must not produce a self-loop."""
+    class WireArraySetitem(Module):
+        a: INPUT[Logic[8]]
+        b: INPUT[Logic[8]]
+        out0: OUTPUT[Logic[8]]
+        out1: OUTPUT[Logic[8]]
+
+        def build(self, io):
+            w = Wire[Array[4, Logic[8]]]()
+            io.out0 = w[0]
+            io.out1 = w[1]
+            w[0] = io.a
+            w[1] = io.b
+
+    with WireArraySetitem().simulate() as sim:
+        sim.io.a = 42
+        sim.io.b = 99
+        sim.step()
+        assert sim.io.out0 == 42, f"expected 42, got {sim.io.out0}"
+        assert sim.io.out1 == 99, f"expected 99, got {sim.io.out1}"
+
+
 if __name__ == "__main__":
 
     test_array()
@@ -162,3 +207,5 @@ if __name__ == "__main__":
     test_array_indexing()
     test_nested_array()
     test_array_alu()
+    test_reg_array_setitem()
+    test_wire_array_setitem()

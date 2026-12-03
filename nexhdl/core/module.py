@@ -142,6 +142,14 @@ class Module(metaclass=ModuleMeta):
                 Clock.ACTIVE_CLOCKS = saved_clocks
                 Reset.ACTIVE_RESETS = saved_resets
             
+            # Flush deferred array element assignments (Wire/Reg __setitem__)
+            for reg in self._context.regs:
+                if hasattr(reg, '_flush_setitem'):
+                    reg._flush_setitem()
+            for wire in self._context.wires:
+                if hasattr(wire, '_flush_setitem'):
+                    wire._flush_setitem()
+
             io.check_complete()
             
             # Verify primitives
