@@ -239,7 +239,8 @@ class VCDTracer:
             self.signals = []
     
     def __enter__(self):
-        self.start()
+        if not self.tracing:
+            self.start()
         return self
     
     def __exit__(self, *args):
