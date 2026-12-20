@@ -51,7 +51,9 @@ with io.clk.posedge:
 - **IS-A relationship**: `Reg[Logic[32]]()` IS-A `Logic[32]`
 - All operators work: `reg + 1`, `reg & mask`, etc.
 - `.next` is write-only, use inside clock context
-- Single assignment per clock cycle
+- Single assignment per clock cycle (use `Mux()` for conditional updates)
+- Not composable inside types (e.g., `Array[4, Reg[32]]` is invalid)
+- Every created `Reg` must be assigned via `.next` before `build()` returns
 
 ## Wire - Wires
 
@@ -102,8 +104,9 @@ datapath.assign = Datapath(
 
 - **IS-A relationship**: `Wire[Logic[32]]()` IS-A `Logic[32]`
 - `.assign` is write-only property
-- Single assignment only
-- Works with any type
+- Single assignment only; self-assignments and cyclic chains are rejected
+- Every created `Wire` must be assigned via `.assign` before `build()` returns
+- Works with any type, and `Wire[Interface]()` returns an `InterfaceChannel`
 
 ## Mux - Multiplexer
 
@@ -272,8 +275,8 @@ class RAM[SIZE, WIDTH](Module):
 
 ### Key Points
 
-- `Mem[SIZE, T]()` - SIZE entries of type T
-- Address width is auto-computed: `clog2(SIZE)`
+- `Mem[SIZE, T](read_latency=0, write_latency=1, name="mem")` - SIZE entries of type T (`write_latency` must be `>= 1`)
+- Address width is auto-computed: `max(1, clog2(SIZE))`
 - Read via `mem[addr]` or `mem.read(addr, enable)`
 - Write via `mem.write(addr, data, enable)`
 - Must be accessed inside clock context
@@ -338,9 +341,10 @@ with io.clk.posedge:
 
 ### Key Points
 
-- `Fifo[DEPTH, T]()` - Queue of DEPTH entries of type T
-- `fifo.push(data, enable)` - Push data when enabled
-- `fifo.pop(enable)` - Pop and return data when enabled
+- `Fifo[DEPTH, T](almost_full=None, almost_empty=0, rd_latency=1)` - Queue of DEPTH entries of type T
+- `fifo.push(data, enable)` - Push data when enabled (callable at most once)
+- `fifo.pop(enable)` - Pop and return data when enabled (callable at most once)
+- `fifo.output` - Read current output without popping
 - `fifo.full` / `fifo.empty` - Status flags
 - `fifo.almost_full` / `fifo.almost_empty` - Threshold flags
 - Must be accessed inside clock context

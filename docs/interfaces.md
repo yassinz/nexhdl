@@ -127,9 +127,13 @@ class PacketFilter(Module):
 
 ---
 
-## 6. Internal Channels (`StreamChannel`)
+## 6. Internal Channels (`InterfaceChannel`, `StreamChannel`, `Wire[Interface]`)
 
-To connect internal submodules or create point-to-point queues inside a `build()` method, use `StreamChannel[T]`:
+To connect internal submodules or create point-to-point connections inside a `build()` method, use `StreamChannel[T]()`, `InterfaceChannel(MyInterface)`, or `Wire[MyInterface]()`.
+
+Every channel exposes two direction-checked handles:
+- `chan.inp` (alias `chan.sink`) — driver side into the channel (drives interface `OUTPUT` signals, reads `INPUT` signals).
+- `chan.out` (alias `chan.source`) — receiver side out of the channel (reads interface `OUTPUT` signals, drives `INPUT` signals).
 
 ```python
 class StreamingSystem(Module):
@@ -138,22 +142,46 @@ class StreamingSystem(Module):
     out: OUTPUT[Stream[Logic[32]]]
 
     def build(self, io):
-        # Create an internal streaming channel wire
+        # Create an internal streaming channel (or Wire[Stream[Logic[32]]]())
         chan = StreamChannel[Logic[32]]()
-        
-        # Module 1 drives channel
-        mod1 = ProducerModule(clk=io.clk, rst=io.rst, out_ready=chan.inp.ready)
-        chan.inp.valid = mod1.out_valid
-        chan.inp.data  = mod1.out_data
-        
-        # Channel drives Module 2
-        mod2 = ConsumerModule(clk=io.clk, rst=io.rst, inp_valid=chan.out.valid, inp_data=chan.out.data)
-        chan.out.ready = mod2.inp_ready
+
+        # Pass channel directly when instantiating submodules
+        mod1 = ProducerModule(clk=io.clk, rst=io.rst, out=chan)
+        mod2 = ConsumerModule(clk=io.clk, rst=io.rst, inp=chan)
+
+        # Or connect explicitly with the pipe operator:
+        # mod1.out >> chan.inp
+        # chan.out >> mod2.inp
+
+        mod2.out >> io.out
 ```
+
+### Auto-Wired Submodule Interface Inputs
+
+When a submodule's interface input port is omitted at instantiation, NexHDL automatically inserts internal `Wire`s so you can connect instances directly:
+
+```python
+mod1 = ProducerModule(clk=io.clk, rst=io.rst)
+mod2 = ConsumerModule(clk=io.clk, rst=io.rst)
+mod1.out >> mod2.inp
+mod2.out >> io.out
+```
+
+If an auto-wired interface input is left unconnected, compilation raises a `RuntimeError` naming the missing signal.
 
 ---
 
-## 7. Generated Verilog Mapping
+## 7. Nesting, Inheritance & Roles
+
+- **Nesting:** Interfaces can contain other `Interface` fields (or `INPUT[SubIface]` / `OUTPUT[SubIface]`). Directions flip recursively when the outer interface is flipped.
+- **Inheritance:** Interfaces can inherit from other `Interface` classes (including generic bases like `class Derived[W](Base[W])`).
+- **Roles & shorthand:**
+  - `OUTPUT[MyIface]` (or bare `MyIface`) keeps declared directions (aliases: `master`, `producer`).
+  - `INPUT[MyIface]` (or `MyIface.flipped`) flips all directions (aliases: `slave`, `consumer`).
+
+---
+
+## 8. Generated Verilog Mapping
 
 Interface ports flatten into standard, predictable Verilog signals prefixed by the port name:
 

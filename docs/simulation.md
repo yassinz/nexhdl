@@ -85,7 +85,7 @@ You can generate VCD (Value Change Dump) files for debugging in tools like GTKWa
 
 ```python
 with adder.simulate() as sim:
-    sim.vcd("trace.vcd")
+    sim.vcd("trace.vcd", timescale="1ns")
     for i in range(10):
         sim.io.a = i
         sim.io.b = i * 2
@@ -99,15 +99,17 @@ In your waveform viewer:
 ## Clock & Step Handling
 
 - `sim.step()`: Executes the module evaluation logic once.
-- `sim.tick()`: Executes a full clock cycle (falling edge then rising edge) for modules with a clock defined.
-- `sim.run(n)`: Executes `n` full clock cycles in a highly optimized machine-code loop. This is significantly faster than calling `tick()` manually in Python for large cycle counts.
+- `sim.tick(clk_name=None)`: Executes a full clock cycle (`0 → 1`, leaving the clock at `1`). Auto-detects the first `!seq.clock` input if `clk_name` is omitted.
+- `sim.run(n, clk_name=None)`: Executes `n` full clock cycles in a JIT-compiled LLVM loop (`init: 0`, then loops `1 → 0`, leaving the clock at `0`). Significantly faster than calling `tick()` in Python for large cycle counts.
+
+> **Note:** Because `tick()` ends on clock `1` and `run()` ends on clock `0`, avoid assuming identical trailing clock phase when mixing both calls.
 
 ## Interacting with Simulation
 
 The simulator object provides direct access to three categories of hardware components:
 
 ### 1. I/O Ports (`sim.io`)
-Ports defined as `INPUT` or `OUTPUT` in your module are accessed as attributes:
+Ports defined as `INPUT` or `OUTPUT` in your module are accessed as attributes (outputs are read-only):
 ```python
 sim.io.clk = 1
 sim.io.data_in = 0xDEADBEEF
@@ -123,13 +125,22 @@ val = sim.states["core/pc/current_pc"]
 ```
 
 ### 3. Memories (`sim.memories`)
-Memories are accessed by name to get a `MemoryView`, which behaves like a mutable Python list (supporting slicing and iteration):
+Memories are accessed by name to get a `MemoryView`, which behaves like a mutable Python list (supporting slicing, iteration, `.tobytes()`, `.cast(format, shape=None)`, and `with` context access to the underlying `memoryview`):
 ```python
 # Access memory index 42
 sim.memories["ram"][42] = 0xAA
 
 # Bulk initialize memory
 sim.memories["ram"][:100] = [0] * 100
+```
+
+## Inspection & Codegen Outputs
+The simulator also exposes lower-level representations for debugging:
+```python
+sim.mlir()          # Arc dialect MLIR string
+sim.llvm_ir()       # Generated LLVM IR (including the _run loop)
+sim.machine_asm()   # Native assembly output
+sim.get_object()    # Compiled object bytes
 ```
 
 ## Introspection

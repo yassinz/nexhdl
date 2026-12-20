@@ -102,16 +102,32 @@ class IndexedMemory[SIZE](Module):
 
 ### Available Operations
 
+`ParameterProxy` expressions support:
+
 ```python
 # Arithmetic
-N * 2
 N + 1
 N - 1
-N / 2
+N * 2
+N // 2   # Floor division (true division '/' is not supported on proxies)
+N ** 2
+
+# Bitwise
+N & mask
+N | mask
+N ^ mask
+N << 1
+N >> 1
+~N
 
 # Utility functions
 clog2(N)  # Ceiling log2
 ```
+
+### Specialization Memoization & Descriptors
+
+- Concrete specializations of generic `Module`, `Struct`, `Union`, and `Interface` classes are memoized per generic class (`Adder[32] is Adder[32]`), preventing duplicate CIRCT module emission and ensuring stable class identity.
+- Methods and descriptors (`@staticmethod`, `@classmethod`, `@property`) inside generic classes have their parameter closure cells rebound automatically during specialization.
 
 ## Type Parameters
 

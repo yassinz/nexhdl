@@ -23,7 +23,7 @@ val = Logic[8]()            # Zero
 
 ```python
 # Arithmetic
-a + b, a - b, a * b, a / b, a % b
+a + b, a - b, a * b, a / b, a // b, a % b
 
 # Bitwise
 a & b, a | b, a ^ b, ~a
@@ -46,7 +46,9 @@ val.sext(16)    # Sign extend to 16 bits
 val.trunc(4)    # Truncate to 4 bits
 
 val.replicate(2)   # Replicate the value 2 times
+val.parity()       # 1-bit XOR reduction parity
 val.reverse()      # Reverse the bits
+val.width          # Bit width (also len(val))
 ```
 
 ### Interoperability with Python
@@ -197,7 +199,9 @@ p32 = Point[32](x=100, y=200)
 points = Array[4, Point[16]]()
 ```
 
-### Methods
+### Methods & Inheritance
+
+Generic `Struct` subclasses inherit and resolve fields from generic bases (e.g., `class Derived[W](Base[W]): ...`), and `@staticmethod`, `@classmethod`, and `@property` descriptors are specialized automatically.
 
 ```python
 class Point[WIDTH](Struct):
@@ -218,7 +222,7 @@ p3 = p1 + p2  # Point[16](x=15, y=35)
 
 ## Union
 
-`Union` represents a tagged union (multiple views of same data).
+`Union` represents an untagged union (multiple typed views over the same bit storage).
 
 ### Definition
 
@@ -270,6 +274,13 @@ class Counter(Module):
         
         io.out = count
 ```
+
+### Clock & Reset Operations
+- `clk.posedge` / `clk.negedge` — rising/falling edge contexts.
+- `~clk` — inverted clock.
+- `clk / N` — clock divider (`N` must be a positive power of two).
+- `rst.posedge` — active-high reset context (reset when `1`).
+- `rst.negedge` / `~rst` — active-low reset context (reset when `0`).
 
 ## Type Composition
 
@@ -383,6 +394,16 @@ val_type = val.type_like()
 # Create value of same type
 new_val = val.type_like()(42)
 
-# Zero value
+# Zero value & bit width
 zero = MyType.zero()
+width = MyType.bitwidth()
+
+# Normalize any type hint (int, Struct/Union class, NexType) to NexType
+nex_t = to_nex_type(type_hint)
+
+# Wrap a raw CIRCT IR value into the matching NexValue
+val = wrap(ir_value)
+
+# Look up the Python value class for an NexType
+cls = get_value_class(nex_t)
 ```

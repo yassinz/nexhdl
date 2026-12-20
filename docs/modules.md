@@ -78,8 +78,27 @@ def build(self, io):
 
 - `io.port_name` - Access ports by name
 - Inputs are readable
-- Outputs are write-once
+- Outputs are write-once (reading an output before assigning raises `AttributeError`)
+- Every output port must be assigned before `build()` returns
+- Every `Reg` and `Wire` created inside `build()` must be assigned via `.next` / `.assign`
 - Type-safe access
+
+### External Modules
+
+Omit `build()` to declare a black-box external module (`hw.module.extern`):
+
+```python
+class ExternalRAM(Module):
+    clk:      INPUT[Clock]
+    addr:     INPUT[Logic[8]]
+    data_in:  INPUT[Logic[32]]
+    we:       INPUT[Logic[1]]
+    data_out: OUTPUT[Logic[32]]
+```
+
+### Port Inheritance
+
+Port inheritance from a concrete `Module` base that already declares ports is forbidden. Redeclare all ports explicitly on the subclass.
 
 ## Module Hierarchy
 
@@ -115,11 +134,9 @@ class CPU(Module):
         
         # Use ALU output
         io.result = alu.out
-    
-c = CPU()
-print(c.mlir())
-print(c.verilog())
 ```
+
+If an input port on a child instance was bound to a `Wire`, you can assign to it later through the instance handle (`sub.in_port = value`). Outputs on instance handles are read-only.
 
 ## Sequential Logic
 
@@ -155,7 +172,7 @@ m = Counter()
 # Compile to CIRCT IR
 m.compile()
 
-# Generate Verilog
+# Generate Verilog (debug=True keeps comments; passes overrides lowering pipeline)
 verilog = m.verilog()
 print(verilog)
 
