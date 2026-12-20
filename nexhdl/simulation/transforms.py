@@ -133,7 +133,7 @@ def translate_to_llvm(hw_module: circt.ir.Module):
     run_pass(m, "builtin.module(arc-lower-arcs-to-funcs)")
     run_pass(m, "builtin.module(arc.model(arc-allocate-state))")
     states = get_states_info(m)
-    run_pass(m, "builtin.module(arc-lower-clocks-to-funcs)")
+    run_pass(m, "builtin.module(arc-extract-model-functions)")
     run_pass(m, "builtin.module(arc-split-funcs)")
     run_pass(m, "builtin.module(cse)")
     run_pass(m, "builtin.module(arc-canonicalizer)")
