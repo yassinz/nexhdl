@@ -2,7 +2,7 @@ from setuptools import setup, find_packages
 
 setup(
     name="nexhdl",
-    version="0.1.7",
+    version="0.1.9",
     packages=find_packages(),
     python_requires=">=3.13",
     install_requires=[
