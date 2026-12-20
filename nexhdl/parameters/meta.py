@@ -111,6 +111,103 @@ class ParameterizedNamespace(dict):
         super().__setitem__(key, value)
 
 
+def _is_concrete_params(param_dict: dict) -> bool:
+    """Return True when all parameter values are concrete (not proxies or TypeVars)."""
+    return all(not isinstance(v, (ParameterProxy, TypeVar)) for v in param_dict.values())
+
+
+def _cache_key(params: tuple):
+    """Build a hashable specialization cache key, or None if unhashable."""
+    try:
+        key = tuple((type(p), p) for p in params)
+        hash(key)
+        return key
+    except TypeError:
+        return None
+
+
+def normalize_and_validate_params(cls, params, *, kind: str = "Type") -> tuple[tuple, dict]:
+    """Normalize indexing params to a tuple, validate arity/bounds, and return (params, param_dict)."""
+    if not isinstance(params, tuple):
+        params = (params,)
+
+    type_params = getattr(cls, '__type_params__', ())
+    if not type_params:
+        raise TypeError(f"{kind} '{cls.__name__}' is not parameterized.")
+
+    if len(params) != len(type_params):
+        raise TypeError(
+            f"{kind} '{cls.__name__}' expects {len(type_params)} type parameters, "
+            f"but got {len(params)}."
+        )
+
+    for tp, val in zip(type_params, params):
+        bound = getattr(tp, "__bound__", None)
+        if isinstance(bound, Param):
+            bound.validate(tp.__name__, val)
+
+    param_dict = {p.__name__: v for p, v in zip(type_params, params)}
+    return params, param_dict
+
+
+def specialize_class_namespace(
+    cls,
+    param_dict: dict,
+    *,
+    skip: frozenset = frozenset(),
+    skip_dunders: bool = False,
+    base_namespace: dict | None = None,
+) -> tuple[dict, dict]:
+    """
+    Build a specialized class namespace by rebinding methods/descriptors
+    and resolving class attributes against concrete parameter values.
+    Returns (new_namespace, extended_params).
+    """
+    extended_params = param_dict.copy()
+    new_namespace = (base_namespace.copy() if base_namespace else {}) | extended_params
+
+    for key, value in cls.__dict__.items():
+        if key in param_dict or key in skip:
+            continue
+        if skip_dunders and key.startswith('__'):
+            continue
+        if isinstance(value, types.FunctionType):
+            new_namespace[key] = specialize_function(value, extended_params)
+        elif isinstance(value, (staticmethod, classmethod, property)):
+            new_namespace[key] = specialize_descriptor(value, extended_params)
+        else:
+            new_namespace[key] = ParameterResolver.resolve(value, extended_params)
+            extended_params[key] = new_namespace[key]
+
+    return new_namespace, extended_params
+
+
+def get_cached_specialization(cls, params: tuple, param_dict: dict):
+    """Look up a memoized concrete specialization on cls."""
+    if not _is_concrete_params(param_dict):
+        return None
+    cache = cls.__dict__.get('_specialization_cache')
+    if not cache:
+        return None
+    key = _cache_key(params)
+    return cache.get(key) if key is not None else None
+
+
+def cache_specialization(cls, params: tuple, param_dict: dict, specialized_cls):
+    """Store a concrete specialization in cls's own cache and return it."""
+    if not _is_concrete_params(param_dict):
+        return specialized_cls
+    key = _cache_key(params)
+    if key is None:
+        return specialized_cls
+    cache = cls.__dict__.get('_specialization_cache')
+    if cache is None:
+        cache = {}
+        cls._specialization_cache = cache
+    cache[key] = specialized_cls
+    return specialized_cls
+
+
 class ParameterizedMeta(ABCMeta):
     """
     Metaclass for parameterized types (Struct, Union, etc.).
@@ -121,67 +218,43 @@ class ParameterizedMeta(ABCMeta):
     - Namespace preparation for type parameters
     """
     
+    _SPECIALIZATION_SKIP = frozenset((
+        '__dict__', '__weakref__', '__annotations__',
+        '_cached_type', '_hw_type', '__type_params__', '_specialization_cache',
+    ))
+
     @classmethod
     def __prepare__(mcs, name, bases, **kwargs):
         return ParameterizedNamespace()
     
     def __getitem__(cls, params):
         """Parameterization: MyType[T, N]"""
+        params, param_dict = normalize_and_validate_params(cls, params, kind="Type")
+
+        cached = get_cached_specialization(cls, params, param_dict)
+        if cached is not None:
+            return cached
         
-        if not isinstance(params, tuple):
-            params = (params,)
-        
-        if not hasattr(cls, '__type_params__'):
-            raise TypeError(f"{cls.__name__} is not a parameterized type")
-        
-        type_params = cls.__type_params__
-        
-        if len(params) != len(type_params):
-            raise TypeError(
-                f"{cls.__name__} expects {len(type_params)} parameters, "
-                f"got {len(params)}"
-            )
-        
-        # Validate parameters against bounds
-        for tp, val in zip(type_params, params):
-            bound = getattr(tp, "__bound__", None)
-            if isinstance(bound, Param):
-                bound.validate(tp.__name__, val)
-        
-        # Map parameter names to values
-        extended_params = {p.__name__: v for p, v in zip(type_params, params)}
-        
-        # Create resolved class namespace
         class_name = f'{cls.__name__}[{", ".join(str(p) for p in params)}]'
-        new_namespace = {
+        base_namespace = {
             '__module__': cls.__module__,
             '__qualname__': class_name,
             '_generic_base': cls,
             '_type_args': params,
-            **extended_params,
         }
-        
-        _SKIP = frozenset(('__dict__', '__weakref__', '__annotations__',
-                           '_cached_type', '_hw_type', '__type_params__'))
-
-        for key, value in cls.__dict__.items():
-            if key in _SKIP or key in extended_params:
-                continue
-            if isinstance(value, types.FunctionType):
-                new_namespace[key] = specialize_function(value, extended_params)
-            elif isinstance(value, (staticmethod, classmethod, property)):
-                new_namespace[key] = specialize_descriptor(value, extended_params)
-            else:
-                new_namespace[key] = ParameterResolver.resolve(value, extended_params)
-                extended_params[key] = new_namespace[key]
+        new_namespace, extended_params = specialize_class_namespace(
+            cls,
+            param_dict,
+            skip=cls._SPECIALIZATION_SKIP,
+            base_namespace=base_namespace,
+        )
 
         # Resolve annotations across the full MRO (subclass wins) so inherited
         # fields from generic bases are resolved in one shot.
         # Skip when any param is still abstract (TypeVar / ParameterProxy) — that
         # happens at class-definition time (e.g. class Derived[W](Base[W])) and
         # the annotations cannot be resolved yet; concrete specialization will do it.
-        if all(not isinstance(v, (ParameterProxy, TypeVar))
-               for v in extended_params.values()):
+        if _is_concrete_params(extended_params):
             merged: dict = {}
             for klass in reversed(cls.__mro__):
                 merged.update(klass.__dict__.get('__annotations__', {}))
@@ -189,7 +262,8 @@ class ParameterizedMeta(ABCMeta):
                 merged, extended_params
             )
 
-        return type(cls)(class_name, (cls,), new_namespace)
+        specialized = type(cls)(class_name, (cls,), new_namespace)
+        return cache_specialization(cls, params, param_dict, specialized)
     
     def __resolve_parameters__(cls, param_dict: Dict[str, Any]):
         """Protocol method for parameter resolution."""

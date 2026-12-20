@@ -2,11 +2,18 @@
 ModuleMeta - Metaclass for Module
 """
 
-import types
 from circt.dialects import hw
 
 from .ports import PortDirection
-from ..parameters import ParameterizedNamespace, ParameterResolver, Param, specialize_function, specialize_descriptor
+from ..parameters import (
+    ParameterizedNamespace,
+    ParameterResolver,
+    specialize_function,
+    normalize_and_validate_params,
+    specialize_class_namespace,
+    get_cached_specialization,
+    cache_specialization,
+)
 from ..types.base import to_nex_type
 
 
@@ -191,52 +198,25 @@ class ModuleMeta(type):
         
         return super().__new__(cls, name, bases, namespace)
     
+    _SPECIALIZATION_SKIP = frozenset((
+        'inputs', 'outputs', 'ports', '_port_type_objs', '_interfaces', '_specialization_cache',
+    ))
+
     def __getitem__(cls, params):
         """Parameterization: MyModule[T, N]"""
-        if not isinstance(params, tuple):
-            params = (params,)
-        
-        type_params = getattr(cls, '__type_params__', ())
-        if not type_params:
-            raise TypeError(f"Module '{cls.__name__}' is not parameterized.")
-        
-        if len(params) != len(type_params):
-            raise TypeError(
-                f"Module '{cls.__name__}' expects {len(type_params)} type parameters, "
-                f"but got {len(params)}."
-            )
-        
-        # Validate parameters against bounds
-        for tp, val in zip(type_params, params):
-            bound = getattr(tp, "__bound__", None)
-            if isinstance(bound, Param):
-                bound.validate(tp.__name__, val)
-        
-        param_dict = {p.__name__: v for p, v in zip(type_params, params)}
-        new_namespace = cls._build_parameterized_namespace(param_dict)
-        class_name = f'{cls.__name__}[{",".join(map(str, params))}]'
-        
-        return type(class_name, (cls,), new_namespace)
+        params, param_dict = normalize_and_validate_params(cls, params, kind="Module")
 
-    
-    def _build_parameterized_namespace(cls, param_dict):
-        """Build namespace for parameterized class."""
-        extended_params = param_dict.copy()
-        new_namespace = extended_params.copy()
-        
-        _SKIP = frozenset(('inputs', 'outputs', 'ports', '_port_type_objs', '_interfaces'))
+        cached = get_cached_specialization(cls, params, param_dict)
+        if cached is not None:
+            return cached
 
-        for key, value in cls.__dict__.items():
-            if key.startswith('__') or key in param_dict or key in _SKIP:
-                continue
-            if isinstance(value, types.FunctionType):
-                new_namespace[key] = specialize_function(value, extended_params)
-            elif isinstance(value, (staticmethod, classmethod, property)):
-                new_namespace[key] = specialize_descriptor(value, extended_params)
-            else:
-                new_namespace[key] = ParameterResolver.resolve(value, extended_params)
-                extended_params[key] = new_namespace[key]
-        
+        new_namespace, extended_params = specialize_class_namespace(
+            cls,
+            param_dict,
+            skip=cls._SPECIALIZATION_SKIP,
+            skip_dunders=True,
+        )
+
         # Resolve annotations and rebuild flattened ports + interfaces cleanly
         resolved_annotations = {}
         if hasattr(cls, '__annotations__'):
@@ -251,8 +231,10 @@ class ModuleMeta(type):
         new_namespace['ports'] = ports['input'] + ports['output']
         new_namespace['_port_type_objs'] = port_types
         new_namespace['_interfaces'] = interfaces
-        
-        return new_namespace
+
+        class_name = f'{cls.__name__}[{",".join(map(str, params))}]'
+        specialized = type(class_name, (cls,), new_namespace)
+        return cache_specialization(cls, params, param_dict, specialized)
     
     def __call__(cls, **kwargs):
         """Handle module instantiation with parameter validation."""
