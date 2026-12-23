@@ -249,10 +249,13 @@ class Memories:
 
     def __getitem__(self, key):
         if key not in self._memories_data:
-            short_key = [k for k in self._memories_data.keys() if k.endswith(key + '_ext')]
-            if not short_key:
+            matches = [k for k in self._memories_data
+                       if k.rsplit('/', 1)[-1] in (key, key + '_ext')]
+            if not matches:
                 raise KeyError(f"Memory '{key}' not found")
-            key = short_key[0]
+            if len(matches) > 1:
+                raise KeyError(f"Memory '{key}' is ambiguous, use one of: {', '.join(matches)}")
+            key = matches[0]
             
         if key not in self._views:
             self._views[key] = MemoryView(self._memories_data[key], self._buffer)
@@ -293,6 +296,10 @@ class Simulator:
         self.run_func = self._get_function(f"{self.name}_run", [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_uint64])
         
         self.tracer = None
+
+        # Apply register initial values (only emitted if the design has any)
+        if self.engine.get_function_address(f"{self.name}_initial"):
+            self._get_function(f"{self.name}_initial")(self.buffer)
 
     def _module_to_llvmir(self, module: circt.ir.Module) -> str:
         """Export CIRCT module to LLVM IR string with an optimized run loop."""

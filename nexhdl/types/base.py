@@ -339,6 +339,18 @@ def check_int_range(value: int, width: int, context: str | None = None) -> None:
         )
 
 
+def constant(ir_type, value: int) -> circt.ir.Value:
+    """Create an integer constant of any width."""
+    width = circt.ir.IntegerType(ir_type).width
+    if -(1 << 63) <= value < (1 << 63):
+        attr = circt.ir.IntegerAttr.get(ir_type, value)
+    else:
+        # IntegerAttr.get only takes int64, so parse larger literals
+        value &= (1 << width) - 1
+        attr = circt.ir.Attribute.parse(f"{value} : i{width}")
+    return hw.constant(attr)
+
+
 def wrap(ir_value: circt.ir.Value) -> NexValue:
     """Wrap any CIRCT IR value in the appropriate NexValue."""
     nex_type = NexType.from_ir(ir_value.type)

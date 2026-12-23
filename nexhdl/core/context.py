@@ -24,7 +24,16 @@ class ScopeContext:
         self.global_context = global_context
         self.regs = []
         self.wires = []
-    
+        self.mem_names = set()
+
+    def unique_mem_name(self, name):
+        """Return `name`, suffixed if this module already has such a memory."""
+        unique, i = name, 1
+        while unique in self.mem_names:
+            unique, i = f"{name}_{i}", i + 1
+        self.mem_names.add(unique)
+        return unique
+
     def add_reg(self, reg):
         self.regs.append(reg)
         
@@ -37,7 +46,7 @@ class ScopeContext:
     
     def __setattr__(self, name, value):
         """Proxy attribute setting to global context."""
-        if name in ('global_context', 'regs', 'wires'):
+        if name in ('global_context', 'regs', 'wires', 'mem_names'):
             object.__setattr__(self, name, value)
         else:
             setattr(self.global_context, name, value)

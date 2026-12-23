@@ -25,7 +25,7 @@ from circt.extras import types
 import circt
 from typing import Union, TypeVar
 
-from .base import NexType, NexValue, check_int_range
+from .base import NexType, NexValue, check_int_range, constant
 from ..parameters import is_parameter
 
 
@@ -94,7 +94,7 @@ class LogicType(NexType):
     def _create_constant(self, value: int) -> 'Logic':
         """Create a constant Logic value."""
         check_int_range(value, self.bit_width, f"Logic[{self.bit_width}]")
-        return Logic(hw.constant(circt.ir.IntegerAttr.get(self.type, value)))
+        return Logic(constant(self.type, value))
     
     def __eq__(self, other):
         if not isinstance(other, LogicType):
@@ -183,7 +183,7 @@ class Logic(NexValue):
             return other.value
         elif isinstance(other, int):
             check_int_range(other, self.width)
-            return hw.constant(circt.ir.IntegerAttr.get(self.type, other))
+            return constant(self.type, other)
         else:
             raise TypeError(f"Unsupported operand type: {type(other)}")
     

@@ -215,16 +215,12 @@ def write_value(buf: bytearray, byte_offset: int, val, t: Type, name: str = "sig
         if byte_offset + size_bytes > len(buf):
             buf.extend([0] * (byte_offset + size_bytes - len(buf)))
 
-        # Convert negatives to unsigned for storage if needed
-        if val < 0:
-            # Simple 2s complement check
-            bits = size_bytes * 8
-            val = (1 << bits) + val
-
-        try:
-            val_bytes = val.to_bytes(size_bytes, byteorder='little', signed=False)
-        except OverflowError:
-            raise ValueError(f"Value {val} too large for {size_bytes} bytes in port '{name}'")
+        # Accept signed or unsigned values that fit in the declared bit width
+        bits = get_bitwidth(t)
+        if not -(1 << (bits - 1)) <= val < (1 << bits):
+            raise ValueError(f"Value {val} out of range for {bits}-bit '{name}'")
+        val &= (1 << bits) - 1
+        val_bytes = val.to_bytes(size_bytes, byteorder='little', signed=False)
 
         # Copy bytes into buffer
         buf[byte_offset : byte_offset + size_bytes] = val_bytes

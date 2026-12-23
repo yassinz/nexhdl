@@ -16,6 +16,7 @@ import circt
 from ..types.base import NexType, NexValue, to_nex_type
 from ..types.logic import Logic, LogicType
 from ..types.clock import Clock, Reset
+from ..core.context import get_current_context
 
 
 class MemType:
@@ -60,7 +61,8 @@ class MemInstance:
     
     def __init__(self, mem_type: MemType, read_latency: int, write_latency: int, name: str):
         self._mem_type = mem_type
-        self._name = name
+        context = get_current_context()
+        self._name = context.unique_mem_name(name) if context else name
         self._hlmem = None
         self._read_latency = read_latency
         self._write_latency = write_latency

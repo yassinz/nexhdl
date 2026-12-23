@@ -352,9 +352,11 @@ class Array(NexValue):
 
         if hasattr(self, '_reg_output_ir'):
             if not hasattr(self, '_setitem_base'):
-                # Seed from a fresh zero value – NOT _reg_placeholder_ir –
-                # so the placeholder is never embedded inside the compreg input.
-                self._setitem_base = self.type_like()._create_zero()
+                if self._reg_is_wired:
+                    raise RuntimeError("Cannot mix 'reg.next = ...' and 'reg[i] = ...' on one register.")
+                # Seed from the register's current value so that elements which
+                # are not written keep their value.
+                self._setitem_base = Array(self.value, self.elem_type)
                 # Snapshot clock/reset context so _flush_setitem can restore it.
                 from ..types.clock import Clock, Reset
                 self._setitem_clock = list(Clock.ACTIVE_CLOCKS)
@@ -388,7 +390,8 @@ class Array(NexValue):
             Clock.ACTIVE_CLOCKS = self._setitem_clock
             Reset.ACTIVE_RESETS = self._setitem_reset
             try:
-                self._reg_is_wired = False
+                if self._reg_is_wired:
+                    raise RuntimeError("Cannot mix 'reg.next = ...' and 'reg[i] = ...' on one register.")
                 self.next = base
             finally:
                 Clock.ACTIVE_CLOCKS = saved_clocks

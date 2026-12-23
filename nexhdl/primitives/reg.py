@@ -38,6 +38,37 @@ from ..types.clock import Clock, Reset
 from ..core.context import get_current_context
 
 
+_CONSTANT_OPS = ('hw.constant', 'hw.array_create', 'hw.struct_create', 'hw.bitcast')
+
+
+def _is_constant(value):
+    """True if the value is built only from constants."""
+    owner = value.owner
+    if isinstance(owner, circt.ir.Block):
+        return False  # module input
+    if owner.name not in _CONSTANT_OPS and not owner.name.startswith('comb.'):
+        return False
+    return all(_is_constant(operand) for operand in owner.operands)
+
+
+def _power_on_value(value):
+    """Wrap a constant expression in a seq.initial op, as compreg requires."""
+    initial = seq.InitialOp([seq.ImmutableType.get(value.type)], [])
+    block = initial.regions[0].blocks.append()
+
+    def clone(v):
+        op = getattr(v.owner, 'operation', v.owner)  # unwrap OpView
+        operands = [clone(operand) for operand in op.operands]
+        copy = op.clone()  # inserted into the initial block
+        for i, operand in enumerate(operands):
+            copy.operands[i] = operand
+        return copy.results[0]
+
+    with circt.ir.InsertionPoint(block):
+        circt.ir.Operation.create('seq.yield', operands=[clone(value)])
+    return initial.results[0]
+
+
 # Cache for dynamically created Reg classes
 _REG_CLASS_CACHE = {}
 
@@ -89,59 +120,26 @@ def _create_reg_class(ValueClass, data_type):
         reset = Reset.get_active()
         
         # Build compreg
+        kwargs = {}
         if reset is not None:
-            reset_val = (self._reg_reset_value.value if self._reg_reset_value is not None
-                        else self._reg_data_type.zero().value)
-            new_output = seq.compreg(next_ir, clock.value, reset=reset.value, reset_value=reset_val)
-        else:
-            new_output = seq.compreg(next_ir, clock.value)
-        
-        # Set initial value attribute if provided
+            kwargs['reset'] = reset.value
+            kwargs['reset_value'] = (self._reg_reset_value.value if self._reg_reset_value is not None
+                                     else self._reg_data_type.zero().value)
         if self._reg_init is not None:
-            init_attr = self._extract_init_attr()
-            if init_attr:
-                new_output.owner.attributes['initialValue'] = init_attr
+            if _is_constant(self._reg_init.value):
+                kwargs['initial_value'] = _power_on_value(self._reg_init.value)
+            elif reset is None:
+                raise TypeError("Reg init must be a constant when there is no reset.")
+        new_output = seq.compreg(next_ir, clock.value, **kwargs)
         
         self._reg_placeholder_ir.replace_all_uses_with(new_output)
         self._value = new_output
         self._reg_output_ir = new_output
         self._reg_is_wired = True
     
-    def _extract_init_attr(self):
-        """Extract attribute from initial value for use as seq.compreg initialValue.
-        
-        Handles:
-        - ``hw.constant``  → returns its ``value`` attribute directly.
-        - ``hw.struct_create`` and other composite constant ops → serialises the
-          whole op as an attribute via ``hw.ParamDeclAttr`` / integer attribute so
-          that the downstream lowering can consume it.  For now we emit a best-effort
-          integer representation obtained via bit-casting.
-        """
-        import circt.ir
-        init_ir = self._reg_init.value
-        if isinstance(init_ir, circt.ir.BlockArgument) or not hasattr(init_ir, 'owner'):
-            return None
-        owner = init_ir.owner
-        if isinstance(owner, circt.ir.Block):
-            return None
-        op_name = owner.name
-
-        # Simple integer constant – return its 'value' attr directly.
-        if 'constant' in op_name:
-            return owner.attributes['value']
-
-        # Composite constant (struct_create, array_create, …):
-        # Try to find a 'value' attribute on the op; if absent, we cannot
-        # produce a static initialValue and silently skip it (reset still works).
-        if 'value' in owner.attributes:
-            return owner.attributes['value']
-
-        return None
-    
     class_attrs = {
         'next': property(next_getter, next_setter),
         'value': property(lambda self: self._reg_output_ir),
-        '_extract_init_attr': _extract_init_attr,
     }
     
     if hasattr(ValueClass, '__annotations__'):
