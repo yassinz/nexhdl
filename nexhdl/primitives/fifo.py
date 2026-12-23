@@ -63,6 +63,7 @@ class FifoInstance:
         
         # Placeholders for deferred wiring
         self._data_placeholder = None
+        self._flat_data_placeholder = None
         self._wr_en_placeholder = None
         self._rd_en_placeholder = None
         self._push_called = False
@@ -88,11 +89,14 @@ class FifoInstance:
         i1 = circt.ir.IntegerType.get_signless(1)
         
         # Bitcast data placeholder if needed
-        flat_data = hw.bitcast(self._flat_type, self._data_placeholder) if self._data_placeholder.type != self._flat_type else self._data_placeholder
+        if self._data_placeholder.type != self._flat_type:
+            self._flat_data_placeholder = hw.bitcast(self._flat_type, self._data_placeholder)
+        else:
+            self._flat_data_placeholder = self._data_placeholder
         
         self._outputs = seq.fifo(
             self._flat_type, i1, i1, i1, i1,
-            flat_data,
+            self._flat_data_placeholder,
             self._rd_en_placeholder,
             self._wr_en_placeholder,
             clock.value,
@@ -115,11 +119,16 @@ class FifoInstance:
             data = self._fifo_type.data_type(data)
         en = Logic[1](1 if enable is None else enable) if isinstance(enable, (int, type(None))) else enable
         
-        # Bitcast if needed
-        flat_data = hw.bitcast(self._flat_type, data.value) if data.type != self._flat_type else data.value
+        # Type checks
+        expected = self._fifo_type.data_type
+        if data.type != expected.type:
+            raise TypeError(f"push() data type mismatch: expected {expected}, got {data.type_like()}")
+        if en.type != Logic[1].type:
+            raise TypeError(f"push() enable must be Logic[1], got {en.type}")
         
-        # Wire up placeholders
-        self._data_placeholder.replace_all_uses_with(flat_data)
+        # Bitcast if needed, then replace the flat placeholder
+        flat_data = hw.bitcast(self._flat_type, data.value) if data.value.type != self._flat_type else data.value
+        self._flat_data_placeholder.replace_all_uses_with(flat_data)
         self._wr_en_placeholder.replace_all_uses_with(en.value)
         self._push_called = True
     
@@ -131,6 +140,10 @@ class FifoInstance:
         self._ensure_fifo()
         
         en = Logic[1](1 if enable is None else enable) if isinstance(enable, (int, type(None))) else enable
+        
+        # Type check
+        if en.type != Logic[1].type:
+            raise TypeError(f"pop() enable must be Logic[1], got {en.type}")
         
         # Wire up placeholder
         self._rd_en_placeholder.replace_all_uses_with(en.value)
