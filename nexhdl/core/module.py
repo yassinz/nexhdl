@@ -193,6 +193,7 @@ class Module(metaclass=ModuleMeta):
                 "builtin.module(lower-esi-to-physical, lower-esi-ports, lower-esi-to-hw)",
                 "builtin.module(hw.module(lower-seq-fifo))",
                 "builtin.module(hw.module(lower-seq-hlmem))",
+                "builtin.module(hw.module(lower-verif-to-sv))",
                 "builtin.module(lower-seq-to-sv)",
                 #"builtin.module(hw-flatten-modules)",
                 "builtin.module(hw.module(hw-cleanup{merge-always-blocks}))",
