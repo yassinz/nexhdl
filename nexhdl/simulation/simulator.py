@@ -315,16 +315,14 @@ class Simulator:
                     br i1 %z, label %exit, label %init
                 init:
                     %p = getelementptr i8, ptr %0, i64 %1
-                    store i8 0, ptr %p, align 1
-                    call void @{self.name}_eval(ptr %0)
                     br label %loop
                 exit:
                     ret void
                 loop:
                     %i = phi i64 [ %ni, %loop ], [ 0, %init ]
-                    store i8 1, ptr %p, align 1
-                    tail call void @{self.name}_eval(ptr %0)
                     store i8 0, ptr %p, align 1
+                    tail call void @{self.name}_eval(ptr %0)
+                    store i8 1, ptr %p, align 1
                     tail call void @{self.name}_eval(ptr %0)
                     %ni = add i64 %i, 1
                     %d = icmp eq i64 %ni, %2
