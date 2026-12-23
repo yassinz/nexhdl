@@ -26,6 +26,7 @@ import circt
 from typing import Union, TypeVar
 
 from .base import NexType, NexValue, check_int_range, constant
+from .temporal import TemporalMixin
 from ..parameters import is_parameter
 
 
@@ -108,12 +109,13 @@ class LogicType(NexType):
         return f'Logic[{self.bit_width}]'
 
 
-class Logic(NexValue):
+class Logic(TemporalMixin, NexValue):
     """
     A class for representing logic/integer values in hardware.
-    
+
     Provides bitwise, arithmetic, and comparison operations.
     Supports signed and unsigned interpretations.
+    Logic[1] values also carry the temporal combinators (implies, then, delay, ...).
     """
     
     # Comparison predicate mapping

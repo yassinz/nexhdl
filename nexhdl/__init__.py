@@ -38,6 +38,7 @@ from .types import (
     Struct, StructType,
     Union, UnionType,
     Clock, ClockType, Reset, ResetType,
+    Property, PropertyType,
     to_nex_type, get_value_class, wrap,
 )
 
@@ -53,6 +54,8 @@ from .interfaces import (
     Stream, StreamHandle,
     InterfaceChannel, StreamChannel,
 )
+
+from .formal import Assert, Assume, Cover, HasBeenReset, Past, Symbolic
 
 from .simulation import Simulator
 
@@ -90,6 +93,10 @@ __all__ = [
     
     # Parameters
     'ParameterProxy', 'ParameterResolver', 'Param',
+
+    # Formal verification
+    'Assert', 'Assume', 'Cover', 'HasBeenReset', 'Past', 'Symbolic',
+    'Property', 'PropertyType',
 
     # Simulators
     'Simulator',

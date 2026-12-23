@@ -187,6 +187,7 @@ See the `examples/` directory for a variety of hardware designs:
 - [Modules](docs/modules.md) - Module definition and hierarchy
 - [Parameterization](docs/parameterization.md) - Generic types and modules
 - [Simulation](docs/simulation.md) - Fast JIT-based simulation and VCD tracing
+- [Formal Verification](docs/formal.md) - Assert, Assume, Cover and unbounded proofs
 
 ## Project Structure
 

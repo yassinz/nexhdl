@@ -10,6 +10,7 @@ import io
 from ..types.clock import Clock, Reset
 from ..types.base import to_nex_type, NexType
 from ..simulation import Simulator
+from ..simulation.transforms import strip_verif
 from .meta import ModuleMeta
 from .hwmodule import HWModule
 from .trace import TraceVars
@@ -186,27 +187,60 @@ class Module(metaclass=ModuleMeta):
             self.compile()
         return self.model
     
-    def verilog(self, passes=None, debug=False):
-        """Generate Verilog from the compiled module."""
-        if passes is None:
-            passes = [
-                "builtin.module(lower-esi-to-physical, lower-esi-ports, lower-esi-to-hw)",
-                "builtin.module(hw.module(lower-seq-fifo))",
-                "builtin.module(hw.module(lower-seq-hlmem))",
-                "builtin.module(hw.module(lower-verif-to-sv))",
-                "builtin.module(lower-seq-to-sv)",
-                #"builtin.module(hw-flatten-modules)",
-                "builtin.module(hw.module(hw-cleanup{merge-always-blocks}))",
-                "builtin.module(cse, canonicalize)",
-            ]
+    # Lowering to the point where only hw/comb/seq(+verif) remain.
+    _TO_HW_PASSES = [
+        "builtin.module(lower-esi-to-physical, lower-esi-ports, lower-esi-to-hw)",
+        "builtin.module(hw.module(lower-seq-fifo))",
+        "builtin.module(hw.module(lower-seq-hlmem))",
+    ]
+    # Emission to Verilog. `lower-verif-to-sv` (formal only) must precede `lower-seq-to-sv`,
+    # because it introduces registers of its own (verif.has_been_reset).
+    _TO_SV_PASSES = [
+        "builtin.module(lower-seq-to-sv)",
+        #"builtin.module(hw-flatten-modules)",
+        "builtin.module(hw.module(hw-cleanup{merge-always-blocks}))",
+        "builtin.module(cse, canonicalize)",
+    ]
+    _VERIF_TO_SV_PASSES = [
+        "builtin.module(hw.module(lower-ltl-to-core))",
+        "builtin.module(hw.module(lower-verif-to-sv))",
+    ]
 
+    def _lower_to_verilog(self, formal=False):
+        """Lower to HW and emit Verilog text."""
         m = circt.ir.Module.parse(str(self.module))
+        self._run(m, self._TO_HW_PASSES)
+        if not formal:
+            strip_verif(m)
+        self._run(m, self._VERIF_TO_SV_PASSES if formal else [])
+        self._run(m, self._TO_SV_PASSES)
+        return self._export(m)
+
+    @staticmethod
+    def _run(m, passes):
         for ps in passes:
             PassManager.parse(ps).run(m.operation)
 
+    @staticmethod
+    def _export(m):
         buffer = io.StringIO()
         circt.export_verilog(m, buffer)
-        verilog = buffer.getvalue()
+        return buffer.getvalue()
+
+    def verilog(self, passes=None, debug=False, formal=False):
+        """
+        Generate Verilog from the compiled module.
+
+        formal=False (default) leaves out every Assert/Assume/Cover, so the output is
+        synthesis-clean. formal=True emits them as SystemVerilog assertions
+        (``assert property`` / ``assume property`` / ``cover property``).
+        """
+        if passes is None:
+            verilog = self._lower_to_verilog(formal=formal)
+        else:
+            m = circt.ir.Module.parse(str(self.module))
+            self._run(m, passes)
+            verilog = self._export(m)
 
         # Remove comments
         if not debug:
@@ -215,6 +249,19 @@ class Module(metaclass=ModuleMeta):
         
         return verilog
     
+    def verify(self, bound=20, **kwargs):
+        """
+        Formally check every Assert/Cover of this module and its submodules under every Assume.
+
+            result = MyModule().verify()
+            result.passed       # every assertion PROVED and every cover reached
+            print(result)
+
+        See nexhdl.formal.verify.verify for the options (bound, prove, timeout, labels).
+        """
+        from ..formal.verify import verify
+        return verify(self, bound=bound, **kwargs)
+
     def simulate(self):
         """Create a simulator for the module."""
         return Simulator(self.module, self.name)

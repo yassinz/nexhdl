@@ -24,6 +24,7 @@ classifiers = [
 dependencies = [
     "circt",
     "llvmlite",
+    "z3-solver>=4.13",
 ]
 
 [project.optional-dependencies]

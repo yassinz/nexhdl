@@ -25,6 +25,8 @@ class ScopeContext:
         self.regs = []
         self.wires = []
         self.mem_names = set()
+        self.properties = {}   # label -> kind ('assert' | 'assume' | 'cover')
+        self.gates = {}        # (clock, reset, after_reset) -> shared enable for verif statements
 
     def unique_mem_name(self, name):
         """Return `name`, suffixed if this module already has such a memory."""
@@ -34,11 +36,24 @@ class ScopeContext:
         self.mem_names.add(unique)
         return unique
 
+    
     def add_reg(self, reg):
         self.regs.append(reg)
         
     def add_wire(self, wire):
         self.wires.append(wire)
+
+    def add_property(self, kind, label=None):
+        """Register a verification statement; returns its (unique) label."""
+        if label is None:
+            label = f"{kind}_{len(self.properties)}"
+        if label in self.properties:
+            raise ValueError(
+                f"Duplicate {kind} label '{label}' in this module "
+                f"(already used by an {self.properties[label]}). Labels must be unique."
+            )
+        self.properties[label] = kind
+        return label
     
     def __getattr__(self, name):
         """Proxy attributes to global context."""
@@ -46,7 +61,7 @@ class ScopeContext:
     
     def __setattr__(self, name, value):
         """Proxy attribute setting to global context."""
-        if name in ('global_context', 'regs', 'wires', 'mem_names'):
+        if name in ('global_context', 'regs', 'wires', 'mem_names', 'properties', 'gates'):
             object.__setattr__(self, name, value)
         else:
             setattr(self.global_context, name, value)

@@ -8,6 +8,7 @@ setup(
     install_requires=[
         "circt",
         "llvmlite",
+        "z3-solver>=4.13",
     ],
     extras_require={
         "dev": ["pytest>=7.0"],
