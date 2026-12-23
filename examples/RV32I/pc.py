@@ -21,7 +21,8 @@ class PC[WIDTH: width_check](Module):
         pc = Reg[WIDTH]()
 
         BRANCH = pc + inst.imm_b().sext(WIDTH)
-        JALR   = (io.rs1 + inst.imm_i().sext(WIDTH)) # & ~1   # Clear LSB
+        target = io.rs1 + inst.imm_i().sext(WIDTH)
+        JALR   = target[1:WIDTH] @ Logic[1](0)
         JAL    = pc + inst.imm_j().sext(WIDTH)
         NEXT   = pc + 4
 
@@ -87,7 +88,7 @@ def test_pc():
         io.inst = 0b0000000000000000000000000_11001_11
         io.rs1 = 0xff
         sim.tick()
-        assert io.out == 0xff
+        assert io.out == 0xfe
         io.rs1 = 0xffcc
         sim.tick()
         assert io.out == 0xffcc

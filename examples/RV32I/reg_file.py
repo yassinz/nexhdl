@@ -24,7 +24,7 @@ class REG_FILE[WIDTH](Module):
         opcode = inst.opcode()
         rd = inst.rd()
 
-        we = (opcode != 0b11000) & (opcode != 0b01000) & (rd != 0)
+        we = (opcode != 0b11000) & (opcode != 0b01000) & (opcode != 0b00011) & (rd != 0)
 
         LOAD = io.mem
         ALU = io.alu

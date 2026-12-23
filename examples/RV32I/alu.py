@@ -20,7 +20,8 @@ class ALU[WIDTH: int](Module):
 
         rs1 = io.rs1
         rs2_imm = Mux[WIDTH](io.inst[5], io.rs2, imm_i.sext(WIDTH))
-        shamt = rs2_imm[0:6].zext(WIDTH)
+        shamt_bits = (WIDTH - 1).bit_length()
+        shamt = rs2_imm[0:shamt_bits].zext(WIDTH)
         
         ADD_SUB = Mux[WIDTH](sel & io.inst[5], rs1 - rs2_imm, rs1 + rs2_imm)
         SLL = rs1 << shamt
