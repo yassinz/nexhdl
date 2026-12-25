@@ -1,6 +1,11 @@
+---
+name: nexhdl
+description: Use when writing, reviewing, simulating or formally verifying hardware with NexHDL, the Python HDL (Module, Logic, Reg, Stream, Assert, verify, equivalent).
+---
+
 # NexHDL Technical Reference
 
-Concise, authoritative guide for designing, compiling, and simulating hardware with **NexHDL** (version `0.1.7`, Python 3.12+ / PEP 695 generics, CIRCT + Arcilator backend).
+Concise, authoritative guide for designing, compiling, simulating, and formally verifying hardware with **NexHDL** (version `0.1.10`, Python 3.13+ / PEP 695 generics, CIRCT + Arcilator backend, Z3 solver).
 
 ---
 
@@ -33,8 +38,9 @@ class Adder[WIDTH: int](Module):
   - If an input was bound to a `Wire`, it can be driven later via `sub.in_port = val`.
 - **Codegen / IR methods:**
   - `dut.mlir()` — returns CIRCT MLIR string.
-  - `dut.verilog(passes=None, debug=False)` — lowers and exports SystemVerilog (`debug=True` keeps comments).
+  - `dut.verilog(passes=None, debug=False, formal=False)` — lowers and exports SystemVerilog (`debug=True` keeps comments; `formal=True` emits `Assert`/`Assume`/`Cover` as SVA, otherwise they are left out).
   - `dut.simulate()` — compiles via CIRCT Arc dialect + LLVM JIT and returns a `Simulator`.
+  - `dut.verify(bound=20)` — checks every `Assert`/`Cover` with Z3 (see section 9).
 
 ---
 
@@ -112,6 +118,8 @@ Python truthiness is **disabled** on hardware values (`NexValue.__bool__` raises
 
 ### Stateful Primitives
 1. **`Reg[Type](init=None)`**
+   - `init` is the power-on value and the reset value, in hardware as well as simulation. Without `init`, reset loads zero and formal verification starts the register arbitrary.
+   - With no reset context, `init` must be a constant.
    - Inherits the API of its held value type (IS-A relationship, e.g., `reg + 1`, `reg.field`).
    - Write-once assignment: `reg.next = val` inside a clock context. Use `Mux()` for conditional updates.
    - Cannot be composed inside types (e.g., `Array[4, Reg[8]]` is invalid).
@@ -180,9 +188,11 @@ class AxiLiteAddr[W: int](Interface): # or Bundle
     prod = Producer(clk=io.clk, rst=io.rst, out=chan)
     cons = Consumer(clk=io.clk, rst=io.rst, inp=chan)
 
-    # Or connect handles explicitly inside build():
-    prod.out >> chan.inp
-    chan.out >> cons.inp
+    # Or omit the channel arguments and connect handles instead (never both):
+    # prod = Producer(clk=io.clk, rst=io.rst)
+    # cons = Consumer(clk=io.clk, rst=io.rst)
+    # prod.out >> chan.inp
+    # chan.out >> cons.inp
     ```
   - Omitted submodule interface inputs are auto-wired with internal `Wire`s so `sub_a.out >> sub_b.inp` works directly. If left unconnected, `build()` raises a clear `RuntimeError`.
 
@@ -209,7 +219,7 @@ class Buffer[DEPTH: PowerOf2, WIDTH: int](Module):
 
 ---
 
-## 8. Simulation & Verification
+## 8. Simulation
 
 `dut.simulate()` lowers the module through CIRCT's Arc dialect and LLVM JIT.
 
@@ -227,7 +237,83 @@ class Buffer[DEPTH: PowerOf2, WIDTH: int](Module):
 
 ---
 
-## 9. Complete Template
+## 9. Formal Verification
+
+Built in, powered by `z3-solver`; no external tools needed.
+
+```python
+from nexhdl import *
+
+class Counter(Module):
+    clk: INPUT[Clock]
+    rst: INPUT[Reset]
+    out: OUTPUT[Logic[4]]
+
+    def build(self, io):
+        count = Reg[Logic[4]](init=0)
+        with io.clk.posedge, io.rst.negedge:
+            count.next = Mux[4](count == 9, Logic[4](0), count + 1)
+            Assert(count < 10, "in_range")
+            Cover(count == 9, "reaches_top")
+        io.out = count
+
+result = Counter().verify()
+print(result)
+assert result.passed
+```
+
+### Statements
+- `Assert(p, label)` — `p` must always hold.
+- `Assume(p, label)` — only consider behaviour where `p` holds. Contradictory assumptions raise `AssumptionError`.
+- `Cover(p, label)` — show that `p` can happen.
+- All three accept `enable=` and `after_reset=`. Inside a clock + reset context they are inactive during reset and before the first reset (`after_reset=False` checks before the first reset too). Outside a clock context they are combinational.
+- `Past(x, n=1)` — value of `x` `n` cycles ago (needs a clock context; reads zero, or `init=`, before that).
+- `Symbolic[T]()` — an arbitrary constant, for "holds for every value" properties.
+
+### Temporal operators (1-bit signals)
+| NexHDL | SVA |
+| :--- | :--- |
+| `a.implies(b)` | `a \|-> b` |
+| `a.then(b, gap=n)` | `a \|-> ##n b` |
+| `a.delay(lo, hi)` | `##[lo:hi]` (`hi=...` means `$`) |
+| `a.repeat(lo, hi)` | `a[*lo:hi]` |
+| `a.followed_by(b, gap=n)` | `a ##n b` |
+| `a.until(b)` | `a until b` |
+| `a.eventually()` | `s_eventually a` |
+
+### `verify()` and `equivalent()`
+```python
+dut.verify(bound=20, prove=True, timeout=60, labels=None)   # -> VerifyResult
+
+from nexhdl.formal import equivalent
+equivalent(a, b, bound=20, reset="rst", reset_active_low=True, prove=True, timeout=60)
+```
+- `bound` — search depth; `prove` — attempt unbounded proofs (k-induction, then PDR); `timeout` — seconds per solver call.
+- Submodule properties are labelled `"instance.label"`.
+- `equivalent()` needs identical ports and supports a single clock.
+- `result.passed`, `result.failed`, `result["label"].status`, and `result["label"].write_vcd("cex.vcd")` for counterexamples and cover witnesses.
+
+| Status | Meaning | Passes |
+| :--- | :--- | :--- |
+| `proved` | holds for all time | yes |
+| `covered` | witness found | yes |
+| `bounded` | no bug within `bound`, not proven | only with `prove=False` |
+| `falsified` | counterexample found | no |
+| `vacuous` | never active, or its condition can never occur | no |
+| `unreachable` / `not_reached` | cannot happen / not within `bound` | no |
+| `unknown` | solver gave up or timed out | no |
+
+### Model and limits
+- The model is the generated Verilog. Registers without `init` and all memories start arbitrary.
+- A read colliding with a write returns old data, and with `read_latency >= 1` the read enable is ignored. The simulator differs on both.
+- Rejected: both edges of one clock, derived clocks, `write_latency > 1`, external modules.
+- `Assume` takes booleans, `a.implies(fixed sequence)`, and `eventually` (fairness). `not` applies to booleans and sequences; `eventually` must be the whole property or the whole consequent.
+- The FIFO's built-in overflow/underflow assertions are not checked; write your own.
+- No X-propagation, clock-domain-crossing analysis, or coverage metrics.
+
+---
+
+## 10. Complete Template
 
 ```python
 from nexhdl import *
@@ -267,7 +353,7 @@ if __name__ == "__main__":
 
 ---
 
-## 10. Agent Checklist
+## 11. Agent Checklist
 - [ ] All ports declared with `INPUT[Type]` / `OUTPUT[Type]` (no port inheritance from concrete `Module`).
 - [ ] All hardware logic inside `def build(self, io):`.
 - [ ] Every output, `Reg.next`, and `Wire.assign` assigned exactly once.
@@ -276,3 +362,4 @@ if __name__ == "__main__":
 - [ ] Sequential updates (`Reg.next`, `Mem`, `Fifo`) wrapped in `with io.clk.posedge` (and optional `io.rst.negedge` / `io.rst.posedge`).
 - [ ] Interfaces/streams connected via `>>` or channel constructor args with matching roles.
 - [ ] Memory address widths computed with `max(1, clog2(SIZE))`.
+- [ ] Key invariants stated with `Assert`/`Cover`, and `verify()` passes.

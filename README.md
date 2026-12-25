@@ -187,7 +187,7 @@ Explore the `examples/` directory:
 - [Simulation](docs/simulation.md) — Arcilator LLVM JIT simulation, `sim.run()`, `MemoryView`, and VCD tracing
 - [Formal Verification](docs/formal.md) — `Assert`/`Assume`/`Cover`, temporal operators, `verify()`, and `equivalent()`
 
-For AI coding agents, see **[skills/nexhdl_reference.md](skills/nexhdl_reference.md)** for a compact, authoritative single-file reference.
+For AI coding agents, see **[skills/nexhdl/SKILL.md](skills/nexhdl/SKILL.md)** for a compact, authoritative single-file reference.
 
 ## Project Structure
 

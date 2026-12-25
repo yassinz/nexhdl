@@ -3,7 +3,7 @@
 Reference documentation and coding guidelines for AI agents generating, reviewing, or simulating hardware with **NexHDL**.
 
 ## Contents
-- **[nexhdl_reference.md](./nexhdl_reference.md)** — Complete, up-to-date technical reference covering module structure, types, primitives, interfaces/streams, parameterization, clock/reset contexts, compilation, and simulation.
+- **[nexhdl/SKILL.md](./nexhdl/SKILL.md)** — Complete, up-to-date technical reference covering module structure, types, primitives, interfaces/streams, parameterization, clock/reset contexts, compilation, simulation, and formal verification.
 
 ## Goals
 Provide a compact, accurate specification so agents avoid common Python-vs-hardware pitfalls:
