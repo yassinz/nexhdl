@@ -1,6 +1,6 @@
-# Interfaces & Streams (ESI-Style)
+# Interfaces & Streams
 
-NexHDL provides first-class support for hardware **Interfaces**, **Bundles**, and ready/valid **Streams** (modeled after CIRCT's Elastic Silicon Interconnect / ESI).
+NexHDL provides first-class support for hardware **Interfaces**, **Bundles**, and ready/valid **Streams**.
 
 ---
 

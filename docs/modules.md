@@ -49,7 +49,7 @@ class DataModule(Module):
     # Struct
     packet: INPUT[Packet]
     
-    # Ready/Valid Streaming Interface (ESI)
+    # Ready/Valid Streaming Interface
     stream_in:  INPUT[Stream[Logic[32]]]
     stream_out: OUTPUT[Stream[Logic[32]]]
     

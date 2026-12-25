@@ -32,10 +32,10 @@ a << b, a >> b
 # Comparison
 a == b, a != b, a < b, a <= b, a > b, a >= b
 
-# Indexing
-val[0]          # Single bit
-val[4:7]        # Bit range
-val[0:3]        # Lower nibble
+# Indexing (half-open [low:high), matching Python slicing)
+val[0]          # Single bit (LSB)
+val[4:7]        # Bits 4, 5, 6 (exclusive of 7)
+val[0:4]        # Lower nibble (bits 0..3)
 
 # Concatenation
 high @ low      # Concatenate bits
@@ -77,15 +77,35 @@ c = a.zext(16) + b # Valid
 
 ### Signed Arithmetic
 
+Use `.si` to view a `Logic` operand as signed for arithmetic, comparisons, and arithmetic right shifts, and use `.sext(W)` to sign-extend before widening operations like signed multiplication:
+
 ```python
 a = Logic[8](250)
 b = Logic[8](10)
 
 # Unsigned (default)
-result = a + b  # 4 (wraps)
+result = a + b          # 4 (wraps)
+lt_u   = a < b          # 0 (250 < 10 is false)
+shr_l  = a >> 1         # Logical right shift (zero-fill)
 
 # Signed
-result = a.si + b.si  # -6 (treats as signed)
+result_s = a.si + b.si  # -6 (treats as signed)
+lt_s     = a.si < b.si  # 1 (-6 < 10 is true)
+shr_a    = a.si >> 1    # Arithmetic right shift (sign-fill)
+
+# Widening signed multiply-accumulate (e.g., INT8 -> INT32)
+mac = acc + (a.sext(32) * b.sext(32))
+```
+
+## Cross-Type Bit-Casting
+
+Any two NexHDL types with identical total bit-width can be bit-cast directly to each other with zero hardware cost:
+
+```python
+bits   = Logic[32](my_struct)         # Flatten Struct/Array -> Logic
+point  = Point[16](io.bits)            # Unflatten Logic -> Struct
+arr    = Array[4, Logic[8]](io.bits)   # Unflatten Logic -> Array
+header = IPv4Header(io.payload)        # Array[N, Logic[8]] -> Struct (both MSB-first)
 ```
 
 ## Array

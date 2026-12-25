@@ -1,18 +1,28 @@
-# NexHDL HDL
+# NexHDL
 
-A modern, Python-based Hardware Description Language (HDL) that compiles to SystemVerilog via CIRCT.
+A modern, Python-based Hardware Description Language (HDL) that compiles to **SystemVerilog** via **CIRCT**, simulates at native speed via **Arcilator + LLVM JIT**, and proves correctness with built-in **Z3 formal verification** — all from a single Python file with zero external EDA tools.
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-## Features
+## Why NexHDL?
 
-- **🎯 Type-Safe**: Strong typing with `Logic`, `Array`, `Struct`, and `Union`
-- **🔧 Composable**: Types compose infinitely - `Reg[Array[4, Struct]]` just works
-- **🐍 Pythonic**: Modern Python with PEP 695 generics - `class Adder[WIDTH](Module)`
-- **⚡ Fast**: CIRCT backend for rapid compilation
-- **🔬 Simulation**: Built-in LLVM-based simulator with VCD output
-- **📦 Clean**: Predictable mapping to SystemVerilog
+One `pip install nexhdl` gives you the entire hardware engineering loop in pure Python:
+
+```
+Design (PEP 695 generics)  ──►  Prove (Z3 k-induction / PDR)
+          │                                  │
+          ▼                                  ▼
+   Simulate & Benchmark             Emit SystemVerilog
+  (CIRCT Arc + LLVM JIT)            (clean hw.module SV)
+```
+
+- **🎯 Type-Safe & Composable**: Strong typing with `Logic`, `Array`, `Struct`, and `Union` — compose arbitrarily (`Reg[Array[4, Struct]]`) with deterministic bit-level packing and zero-cost bit-casting.
+- **🐍 Modern Pythonic Generics**: PEP 695 generics (`class Adder[WIDTH: int](Module)`) with memoized specialization and `Param` validators checked at specialization time.
+- **⚡ Native-Speed JIT Simulation**: Built-in CIRCT Arcilator + LLVM JIT simulator with `sim.run(n)` tight LLVM loops, zero-copy `MemoryView`, and hierarchical VCD tracing.
+- **✅ Built-In Formal Verification**: Inline `Assert`, `Assume`, `Cover`, `Past`, `Symbolic[T]()`, SVA-style temporal operators, unbounded **k-induction / PDR proofs**, and sequential **`equivalent(a, b)`** checking powered by `z3-solver` — no SymbiYosys, Yosys, or Verilator required.
+- **🔌 Interfaces & Streams**: Direction-checked `Interface` / `Bundle` / `Stream[T]` ports with automatic polarity flipping and `>>` piping.
+- **📦 Clean SystemVerilog**: Predictable, readable lowering via CIRCT (`dut.mlir()`, `dut.verilog()`).
 
 ## Quick Start
 
@@ -22,107 +32,86 @@ A modern, Python-based Hardware Description Language (HDL) that compiles to Syst
 pip install nexhdl
 ```
 
-### Hello World - Counter
+### Design, Prove, Simulate & Emit Verilog in One File
 
 ```python
 from nexhdl import *
 
-class Counter(Module):
+class Counter[WIDTH: int](Module):
     clk: INPUT[Clock]
     rst: INPUT[Reset]
-    out: OUTPUT[Logic[32]]
+    out: OUTPUT[Logic[WIDTH]]
 
     def build(self, io):
-        count = Reg[Logic[32]]()
-        
+        count = Reg[Logic[WIDTH]](init=0)
+
         with io.clk.posedge, io.rst.negedge:
-            count.next = count + 1
-            
+            count.next = Mux[WIDTH](count == 9, Logic[WIDTH](0), count + 1)
+            Assert(count < 10, "in_range")
+            Cover(count == 9, "reaches_top")
+
         io.out = count
 
-# Generate Mlir and Verilog
-counter = Counter()
-print(counter.mlir())
-print(counter.verilog())
+dut = Counter[4]()
 
-# Simulate
-with counter.simulate() as sim:
-    print(sim.llvm_ir())
-    print(sim.machine_asm())
+# 1. Prove formally with Z3 (no external tools!)
+result = dut.verify()
+print(result)          # proved [k-induction] + covered [bmc]
+
+# 2. Simulate at native speed via CIRCT Arc + LLVM JIT
+with dut.simulate() as sim:
     sim.io.rst = 0
     sim.tick()
     sim.io.rst = 1
-    for i in range(10):
-        sim.tick()
-        print(f"count = {sim.io.out}")
+    sim.run(10)        # Executes 10 cycles in a JIT-compiled LLVM loop
+    print(f"count = {sim.io.out}")
 
+# 3. Inspect IR & emit SystemVerilog
+print(dut.verilog())
 ```
 
-### Parameterized Design
+### Parameterized Design with Validation
 
 ```python
-class Adder[WIDTH](Module):
-    a: INPUT[Logic[WIDTH]]
-    b: INPUT[Logic[WIDTH]]
-    out: OUTPUT[Logic[WIDTH]]
-    
+PowerOfTwo = Param[int](
+    lambda x: x > 0 and (x & (x - 1)) == 0,
+    "SIZE must be a power of two",
+)
+
+class Buffer[SIZE: PowerOfTwo, WIDTH: int](Module):
+    addr: INPUT[Logic[clog2(SIZE)]]
+    data: INPUT[Array[SIZE, Logic[WIDTH]]]
+    out:  OUTPUT[Logic[WIDTH]]
+
     def build(self, io):
-        io.out = io.a + io.b
+        io.out = io.data[io.addr]
 
-# Use with different widths
-adder8 = Adder[8]()
-adder32 = Adder[32]()
+buf = Buffer[16, 32]()   # Valid
+# Buffer[15, 32]()       # Raises ValueError at specialization time
 ```
 
-### Using Structs
+### Composable Structs & Operator Overloading
 
 ```python
-class Point[WIDTH](Struct):
+class Point[WIDTH: int](Struct):
     x: Logic[WIDTH]
     y: Logic[WIDTH]
 
     def __add__(self, other):
-        return Point[WIDTH](
-            x=self.x + other.x,
-            y=self.y + other.y
-        )
+        return Point[WIDTH](x=self.x + other.x, y=self.y + other.y)
 
-class PointAdder[WIDTH](Module):
-    a: INPUT[Point[WIDTH]]
-    b: INPUT[Point[WIDTH]]
+class PointAdder[WIDTH: int](Module):
+    a:   INPUT[Point[WIDTH]]
+    b:   INPUT[Point[WIDTH]]
     out: OUTPUT[Point[WIDTH]]
-    
+
     def build(self, io):
         io.out = io.a + io.b
 
-addr = PointAdder[8]()
-print(addr.verilog())     
+print(PointAdder[8]().verilog())
 ```
 
-## Core Concepts
-
-### Types
-
-- **Logic[N]** - N-bit vectors with full arithmetic/bitwise operations
-- **Array[N, T]** - Fixed-size arrays of any type
-- **Struct** - Composite types with named fields
-- **Union** - Tagged unions for multiple views of data
-
-### Primitives
-
-- **Reg[T]** - Registers with `.next` assignment
-- **Wire[T]** - Forward-declared wires with `.assign` property
-- **Mux[T]** - Type-safe multiplexers
-- **Map[W, T]** - Combinational lookup tables
-- **Mem[N, T]** - Synchronous memories with `.read` and `.write` methods
-- **Fifo[N, T]** - FIFO with `.push` and `.pop` methods
-
-
-### Interfaces & Streams (ESI-Style)
-
-- **Stream[T]** - Ready/valid streaming channels with automatic direction handling
-- **Interface / Bundle** - Custom protocol and bus groupings with `INPUT[...]` and `OUTPUT[...]` polarity flipping
-- **StreamChannel[T]** - Internal point-to-point streaming channel wiring
+### Interfaces & Streams
 
 ```python
 class StreamProcessor[WIDTH: int](Module):
@@ -136,72 +125,85 @@ class StreamProcessor[WIDTH: int](Module):
         io.out.push(io.inp.data * 2, enable=io.inp.valid)
 ```
 
-### Registers
+Connect internal modules with `StreamChannel[T]()` or auto-wired `>>` piping:
 
 ```python
-# Create register
-reg = Reg[Logic[32]]()
-
-# With initial value
-reg = Reg[Logic[32]](init=42)
-
-# Assign in clock context
-with io.clk.posedge:
-    reg.next = reg + 1
+prod = Producer(clk=io.clk, rst=io.rst)
+cons = Consumer(clk=io.clk, rst=io.rst)
+prod.out >> cons.inp
+cons.out >> io.out
 ```
 
-### Wires
+## Core Concepts
 
-```python
-# Create wire
-w = Wire[Logic[32]]()
+### Types
+- **`Logic[N]`** — N-bit vectors (LSB-first) with full arithmetic, bitwise, comparison, signed (`.si`), extension (`.zext`, `.sext`, `.trunc`), and utility operators
+- **`Array[N, T]`** — Fixed-size MSB-first collections with static/dynamic indexing, slicing, and concatenation
+- **`Struct`** — MSB-first named records with PEP 695 generics, inheritance, and operator overloading
+- **`Union`** — Untagged shared-storage views (ideal for instruction decoding)
+- **`Clock` & `Reset`** — Edge contexts (`.posedge`, `.negedge`), inversion (`~clk`), and power-of-two clock division (`clk / 2`)
 
-# Use before assignment
-io.out = w
+### Primitives
+- **`Reg[T](init=...)`** — Registers with write-once `.next` assignment
+- **`Wire[T]`** — Forward-declared combinational wires with write-once `.assign`
+- **`Mux[T]`** — Type-safe 2:1 multiplexers (shorthand `Mux[32](...)` supported)
+- **`Map[W, T]`** — Exact-match priority lookup tables
+- **`Mem[SIZE, T]`** — Multi-port memories (`read_latency=0` combinational or `>= 1` registered, `write_latency >= 1`)
+- **`Fifo[DEPTH, T]`** — Hardware FIFOs with `.push`, `.pop`, `.full`, `.empty`, and configurable thresholds
 
-# Assign later
-w.assign = io.a + io.b
-```
+### Formal Verification
+- **`Assert(p, label)`**, **`Assume(p, label)`**, **`Cover(p, label)`** — checked inside `with io.clk.posedge, io.rst.negedge:`
+- **Temporal operators** — `.implies()`, `.then()`, `.delay()`, `.repeat()`, `.followed_by()`, `.until()`, `.eventually()`, and `Past(x, n)`
+- **`Symbolic[T]()`** — arbitrary symbolic constants to prove properties over all values
+- **`dut.verify(bound=20, prove=True, timeout=60)`** — BMC + k-induction + PDR via Z3, with `.write_vcd()` counterexample traces
+- **`equivalent(a, b, reset="rst")`** — sequential equivalence checking between two hardware implementations
 
-### Multiplexers
+## What Can You Build With NexHDL?
 
-```python
-result = Mux[Logic[32]](sel, true_val, false_val)
-```
+Real designs built and verified right in this repository:
+
+- **Three RV32I Cores booting MicroPython** ([`examples/RV32I/`](examples/RV32I/)): Single-cycle ([`core.py`](examples/RV32I/core.py)), **5-stage pipelined** ([`rv32i_5stages.py`](examples/RV32I/rv32i_5stages.py)) running MicroPython REPL boot + `[i for i in range(10)]` at **1.0318 CPI** (0 stalls, zero-stall RAM loads, speculative RAS, bimodal/gshare tournament predictor, ID-stage branch resolution), and an area-optimized **4-bit nibble-serial** core ([`nibble_serial/serial_rv32i.py`](examples/RV32I/nibble_serial/serial_rv32i.py)).
+- **Formally-Proved Signed INT8 Systolic Tensor NPU** ([`examples/tiny_npu.py`](examples/tiny_npu.py)): Parameterized `N×N` weight-stationary systolic array with double-buffered weight loading, automatic triangular skew/deskew pipelines, vectorized bias/ReLU/requantization, **Z3 k-induction proofs** (`int8_bounds`, `relu_nonneg`) in **0.2s**, and bit-exact 2-layer INT8 MLP inference.
+- **And much more** — DSP pipelines, packet processors, peripheral controllers, vector & geometry processors, formal protocol proofs, and interactive simulations.
 
 ## Examples
 
-See the `examples/` directory for a variety of hardware designs:
-- **[RV32I](examples/RV32I/)**: A complete RISC-V RV32I CPU implementation.
-- **[Streaming Pipeline](examples/stream_pipeline.py)**: Elastic packet processing with `Stream[Packet]` and backpressure.
-- **[DSP Components](examples/dsp.py)**: DotProduct, Pipelined MAC, and FIR filters.
-- **[Networking](examples/crc32.py)**: CRC-32 generator and packet protocol inspectors.
-- **[Systolic Array](examples/systolic_array.py)**: Parallel matrix multiplication engine.
-- **[Basics](examples/alu.py)**: ALU, state machines, counters, and logic gates.
+Explore the `examples/` directory:
+- **CPUs & Accelerators**: [RV32I](examples/RV32I/) (single-cycle [`core.py`](examples/RV32I/core.py), 5-stage [`rv32i_5stages.py`](examples/RV32I/rv32i_5stages.py), 4-bit [`nibble_serial/`](examples/RV32I/nibble_serial/serial_rv32i.py)), [`tiny_npu.py`](examples/tiny_npu.py) (signed INT8 NPU), [`systolic_array.py`](examples/systolic_array.py), [`vector_processor.py`](examples/vector_processor.py), [`geometry_processor.py`](examples/geometry_processor.py)
+- **Formal Verification**: [`examples/formal/`](examples/formal/) — counters, `req`/`ack` temporal protocols, streaming assertions, symbolic proofs, and equivalence checks
+- **Streaming & Handshakes**: [`stream_pipeline.py`](examples/stream_pipeline.py), [`stream_arbiter.py`](examples/stream_arbiter.py), [`handshake.py`](examples/handshake.py)
+- **DSP & Math**: [`dsp.py`](examples/dsp.py), [`fir_filter.py`](examples/fir_filter.py), [`moving_average.py`](examples/moving_average.py)
+- **Networking & Peripherals**: [`crc32.py`](examples/crc32.py), [`packet_buffer.py`](examples/packet_buffer.py), [`packet_inspector.py`](examples/packet_inspector.py), [`uart.py`](examples/uart.py), [`spi.py`](examples/spi.py), [`i2c.py`](examples/i2c.py)
+- **Core Building Blocks**: [`alu.py`](examples/alu.py), [`counter.py`](examples/counter.py), [`memory.py`](examples/memory.py), [`shift_register.py`](examples/shift_register.py), [`state_machine.py`](examples/state_machine.py), [`mixed_hierarchy.py`](examples/mixed_hierarchy.py), [`parameter_validation.py`](examples/parameter_validation.py)
+- **Fun Demos**: [`examples/fun/`](examples/fun/) — Game of Life, Rule 30, bouncing sprites, lucky 7
 
 ## Documentation
 
-- [Types](docs/types.md) - Logic, Array, Struct, Union
-- [Primitives](docs/primitives.md) - Reg, Wire, Mux, Mem, Fifo
-- [Interfaces & Streams](docs/interfaces.md) - Interface, Bundle, Stream (ESI)
-- [Modules](docs/modules.md) - Module definition and hierarchy
-- [Parameterization](docs/parameterization.md) - Generic types and modules
-- [Simulation](docs/simulation.md) - Fast JIT-based simulation and VCD tracing
-- [Formal Verification](docs/formal.md) - Assert, Assume, Cover and unbounded proofs
+- [Types](docs/types.md) — `Logic`, `Array`, `Struct`, `Union`, signed math, and bit-casting
+- [Primitives](docs/primitives.md) — `Reg`, `Wire`, `Mux`, `Map`, `Mem` (multi-port), and `Fifo`
+- [Interfaces & Streams](docs/interfaces.md) — `Interface`, `Bundle`, `Stream`, channels, and `>>` piping
+- [Modules](docs/modules.md) — Module definition, external modules, and hierarchy
+- [Parameterization](docs/parameterization.md) — PEP 695 generics, `ParameterProxy`, and `Param` validators
+- [Simulation](docs/simulation.md) — Arcilator LLVM JIT simulation, `sim.run()`, `MemoryView`, and VCD tracing
+- [Formal Verification](docs/formal.md) — `Assert`/`Assume`/`Cover`, temporal operators, `verify()`, and `equivalent()`
+
+For AI coding agents, see **[skills/nexhdl_reference.md](skills/nexhdl_reference.md)** for a compact, authoritative single-file reference.
 
 ## Project Structure
 
 ```
 nexhdl/
 ├── nexhdl/
-│   ├── core/           # Module system
-│   ├── types/          # Type system (Logic, Array, Struct, Union)
-│   ├── primitives/     # Reg, Wire, Mux, Mem, Fifo, Map
-│   ├── interfaces/     # Interface, Bundle, Stream (ESI)
-│   ├── simulation/     # LLVM-based simulator
+│   ├── core/           # Module system, IO, context, tracing
+│   ├── types/          # Type system (Logic, Array, Struct, Union, Clock, temporal)
+│   ├── primitives/     # Reg, Wire, Mux, Map, Mem, Fifo
+│   ├── interfaces/     # Interface, Bundle, Stream, channels
+│   ├── simulation/     # CIRCT Arc + LLVM JIT simulator & VCD writer
+│   ├── formal/         # Built-in Z3 formal verification & equivalence checking
 │   └── parameters/     # PEP 695 generics & parameter resolvers
-├── examples/           # Example designs
-├── test/               # Tests
+├── examples/           # Example designs (incl. RV32I & formal/)
+├── skills/             # Compact agent reference guide
+├── test/               # Test suite
 ├── docs/               # Documentation
 └── README.md
 ```
@@ -210,7 +212,8 @@ nexhdl/
 
 - Python 3.13+
 - CIRCT (installed via pip)
-- llvmlite
+- `llvmlite`
+- `z3-solver >= 4.13`
 
 ## Development
 
@@ -227,45 +230,35 @@ python test/test_reg.py
 
 ## Design Philosophy
 
-1. **Types compose infinitely** - Any type can contain any other type
-2. **Python-first** - Use Python's features, don't fight them
-3. **Predictable output** - Clear mapping to SystemVerilog
-4. **Fast compilation** - CIRCT backend for speed
-5. **Type safety** - Catch errors at compile time, not simulation
+1. **Types compose infinitely** — Any type can contain any other type.
+2. **Python-first** — Use modern Python (PEP 695 generics, descriptors, operators), don't fight it.
+3. **One tool, full loop** — Design, prove, simulate, benchmark, and export Verilog in one file.
+4. **Fail loudly at elaboration** — No Python truthiness on signals, explicit widths, single-assignment checks, cycle detection.
+5. **Predictable output** — Clean, readable mapping to SystemVerilog via CIRCT.
 
 ## Status
 
-⚠️ **Alpha** - Work in progress. API may change.
+⚠️ **Alpha** — Work in progress. API may change.
 
-Current focus:
-- Core type system ✅
-- Module system ✅
-- Primitives (Reg, Wire, Mux, Map, Mem, Fifo) ✅
-- Interfaces and Streams (ESI) ✅
-- Simulation ✅
+- Core type system (`Logic`, `Array`, `Struct`, `Union`) ✅
+- Module system & external modules ✅
+- Primitives (`Reg`, `Wire`, `Mux`, `Map`, `Mem`, `Fifo`) ✅
+- Interfaces & Streams ✅
+- CIRCT Arc + LLVM JIT simulation & VCD tracing ✅
+- Built-in Z3 formal verification & equivalence checking ✅
 - Documentation 🚧
-- Fsm and Pipeline 🚧
+- FSM & Pipeline helpers 🚧
 - Standard library 🚧
-
-## Contributing
-
-Contributions welcome! Areas of interest:
-- Documentation improvements
-- Bug reports and fixes
-- Example designs
 
 ## License
 
-MIT License - see [LICENSE](LICENSE) file for details
+MIT License — see [LICENSE](LICENSE) file for details.
 
 ## Acknowledgments
 
-- Built on [CIRCT](https://circt.llvm.org/) - Circuit IR Compilers and Tools
+- Built on [CIRCT](https://circt.llvm.org/) — Circuit IR Compilers and Tools
+- Powered by [llvmlite](https://llvmlite.readthedocs.io/) and [Z3](https://github.com/Z3Prover/z3)
 - Inspired by [Chisel](https://www.chisel-lang.org/), [Amaranth](https://amaranth-lang.org/), and [MyHDL](http://www.myhdl.org/)
-
-## Contact
-
-For questions, issues, or discussions, please open an issue on GitHub.
 
 ---
 

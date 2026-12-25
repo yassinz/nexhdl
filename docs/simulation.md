@@ -132,7 +132,15 @@ sim.memories["ram"][42] = 0xAA
 
 # Bulk initialize memory
 sim.memories["ram"][:100] = [0] * 100
+
+# Load a flat binary image (e.g., RV32I firmware)
+with open("firmware.bin", "rb") as f:
+    raw = f.read()
+raw += b"\x00" * ((-len(raw)) % 4)
+words = [int.from_bytes(raw[i:i+4], "little") for i in range(0, len(raw), 4)]
+sim.memories["RAM"][:len(words)] = words
 ```
+> **Note:** Memories start zero-initialized in simulation, whereas formal verification treats all memories as arbitrary at cycle 0.
 
 ## Inspection & Codegen Outputs
 The simulator also exposes lower-level representations for debugging:

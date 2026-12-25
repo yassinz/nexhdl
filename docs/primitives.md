@@ -151,7 +151,7 @@ result = Mux[Logic[32]](
 
 ### Key Points
 
-- Type must be specified: `Mux[Logic[32]]`
+- Type must be specified: `Mux[Logic[32]]` (shorthand `Mux[32]` is also accepted for `Logic[32]`)
 - Selector must be `Logic[1]`
 - Both values must match the specified type
 - Works with any type
@@ -273,13 +273,41 @@ class RAM[SIZE, WIDTH](Module):
             mem.write(io.addr, io.din, io.we)
 ```
 
+### Multi-Port Memories
+
+A single `Mem` can have multiple read ports sharing one write port (e.g., dual- or triple-read RAM for pipelined CPUs):
+
+```python
+class TripleReadRAM[SIZE](Module):
+    clk:   INPUT[Clock]
+    rst:   INPUT[Reset]
+    we:    INPUT[Logic[1]]
+    wdata: INPUT[Logic[32]]
+    addr0: INPUT[Logic[clog2(SIZE)]]
+    addr1: INPUT[Logic[clog2(SIZE)]]
+    addr2: INPUT[Logic[clog2(SIZE)]]
+    out0:  OUTPUT[Logic[32]]
+    out1:  OUTPUT[Logic[32]]
+    out2:  OUTPUT[Logic[32]]
+
+    def build(self, io):
+        mem = Mem[SIZE, Logic[32]](name="RAM")
+        with io.clk.posedge, io.rst.negedge:
+            mem.write(io.addr1, io.wdata, io.we)
+            io.out0 = mem[io.addr0]
+            io.out1 = mem[io.addr1]
+            io.out2 = mem[io.addr2]
+```
+
 ### Key Points
 
 - `Mem[SIZE, T](read_latency=0, write_latency=1, name="mem")` - SIZE entries of type T (`write_latency` must be `>= 1`)
 - Address width is auto-computed: `max(1, clog2(SIZE))`
 - Read via `mem[addr]` or `mem.read(addr, enable)`
 - Write via `mem.write(addr, data, enable)`
-- Must be accessed inside clock context
+- **Read latency & synthesis:** `read_latency=0` (the default) emits combinational reads in both Arcilator and SystemVerilog (enabling single-cycle lookups and zero-stall load paths). For FPGA block RAM inference, prefer `read_latency=1`.
+- **Initialization:** Memories start zeroed in simulation (accessible via `sim.memories[name]`), and start **arbitrary** in formal verification. There is no `init=` parameter on `Mem`.
+- **Clock context isolation:** Must be accessed inside a `with io.clk.posedge` context; each module's `build()` has its own isolated clock/reset stack.
 - Works with any NexType
 
 ## Fifo - FIFO Queue
