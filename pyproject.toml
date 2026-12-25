@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=42", "wheel"]
+requires = ["setuptools>=77", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "nexhdl"
-version = "0.1.10"
+dynamic = ["version"]
 description = "A Python-based Hardware Description Language that compiles to SystemVerilog via CIRCT"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -31,6 +31,12 @@ dependencies = [
 dev = [
     "pytest>=7.0",
 ]
+
+# Version comes from the latest git tag (v1.2.3 -> 1.2.3)
+[tool.setuptools_scm]
+
+[tool.setuptools.packages.find]
+include = ["nexhdl*"]
 
 [project.urls]
 homepage = "https://github.com/yassinz/nexhdl"

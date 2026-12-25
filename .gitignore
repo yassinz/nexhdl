@@ -24,6 +24,7 @@ wheels/
 .installed.cfg
 *.egg
 *.whl
+*.diff
 
 # VCD files
 *.vcd

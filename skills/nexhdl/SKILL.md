@@ -5,7 +5,7 @@ description: Use when writing, reviewing, simulating or formally verifying hardw
 
 # NexHDL Technical Reference
 
-Concise, authoritative guide for designing, compiling, simulating, and formally verifying hardware with **NexHDL** (version `0.1.10`, Python 3.13+ / PEP 695 generics, CIRCT + Arcilator backend, Z3 solver).
+Concise, authoritative guide for designing, compiling, simulating, and formally verifying hardware with **NexHDL** (Python 3.13+ / PEP 695 generics, CIRCT + Arcilator backend, Z3 solver).
 
 ---
 

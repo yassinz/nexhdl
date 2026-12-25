@@ -2,7 +2,13 @@
 NexHDL - A clean, composable HDL type system
 """
 
-__version__ = "0.1.7"
+from importlib.metadata import PackageNotFoundError, version
+
+try:
+    __version__ = version("nexhdl")   # set from the git tag at build time
+except PackageNotFoundError:          # running from a source tree, not installed
+    __version__ = "0.0.0+unknown"
+del version, PackageNotFoundError
 
 # Initialize CIRCT context management
 import circt
