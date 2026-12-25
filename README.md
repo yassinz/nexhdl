@@ -171,6 +171,7 @@ Real designs built and verified right in this repository:
 Explore the `examples/` directory:
 - **CPUs & Accelerators**: [RV32I](examples/RV32I/) (single-cycle [`core.py`](examples/RV32I/core.py), 5-stage [`rv32i_5stages.py`](examples/RV32I/rv32i_5stages.py), 4-bit [`nibble_serial/`](examples/RV32I/nibble_serial/serial_rv32i.py)), [`tiny_npu.py`](examples/tiny_npu.py) (signed INT8 NPU), [`systolic_array.py`](examples/systolic_array.py), [`vector_processor.py`](examples/vector_processor.py), [`geometry_processor.py`](examples/geometry_processor.py)
 - **Formal Verification**: [`examples/formal/`](examples/formal/) — counters, `req`/`ack` temporal protocols, streaming assertions, symbolic proofs, and equivalence checks
+- **Reliability**: [`ecc_memory.py`](examples/ecc_memory.py) — SECDED ECC RAM, proven for every data word and fault position, with fault injection
 - **Streaming & Handshakes**: [`stream_pipeline.py`](examples/stream_pipeline.py), [`stream_arbiter.py`](examples/stream_arbiter.py), [`handshake.py`](examples/handshake.py)
 - **DSP & Math**: [`dsp.py`](examples/dsp.py), [`fir_filter.py`](examples/fir_filter.py), [`moving_average.py`](examples/moving_average.py)
 - **Networking & Peripherals**: [`crc32.py`](examples/crc32.py), [`packet_buffer.py`](examples/packet_buffer.py), [`packet_inspector.py`](examples/packet_inspector.py), [`uart.py`](examples/uart.py), [`spi.py`](examples/spi.py), [`i2c.py`](examples/i2c.py)
