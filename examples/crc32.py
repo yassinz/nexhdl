@@ -2,7 +2,9 @@ from nexhdl import Module, INPUT, OUTPUT, Logic, Clock, Reset, Reg, Param, Mux
 
 class CRC32(Module):
     """
-    CRC-32 Generator (Ethernet Polynomial: 0x04C11DB7)
+    CRC-32 Generator (CRC-32/BZIP2 variant, polynomial 0x04C11DB7)
+    Bits are processed MSB first. Ethernet uses the same polynomial but processes
+    bits LSB first, so its frame check sequence differs.
     
     This module implements a bit-serial CRC-32 calculation.
     It demonstrates:
@@ -56,7 +58,7 @@ if __name__ == "__main__":
         sim.tick()
         sim.io.rst = 1
         
-        # Test case: CRC32 of "123456789" is 0xFC891918
+        # Test case: CRC-32/BZIP2 of "123456789" is 0xFC891918
         # Data bits: 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39
         test_data = [ord(c) for c in "123456789"]
         

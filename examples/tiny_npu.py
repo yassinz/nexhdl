@@ -1,15 +1,15 @@
 """
 NexNPU — Parameterized Signed INT8 Weight-Stationary Systolic Tensor NPU
 in NexHDL, with:
-  * Double-buffered weight registers (zero-bubble tile switching)
+  * Double-buffered weight registers (load the next tile while computing)
   * Automatic triangular activation skew & output deskew pipelines
   * Vectorized INT32 bias + ReLU + arithmetic-shift requant + INT8 clamp
   * Built-in Z3 formal verification of post-processing invariants
   * End-to-end 2-layer quantized MLP inference demo + Verilog export
 
 Run:
-    python downloads/tiny_npu.py             # Formal proof + GEMM + MLP demo
-    python downloads/tiny_npu.py --verilog   # Emit SystemVerilog for 4x4 NPU
+    python examples/tiny_npu.py             # Formal proof + GEMM + MLP demo
+    python examples/tiny_npu.py --verilog   # Emit SystemVerilog for 4x4 NPU
 """
 
 import sys
@@ -111,6 +111,8 @@ class SystolicArray[N: DimParam, IN_W: InWidthParam, ACC_W: AccWidthParam](Modul
     w_we:     INPUT[Logic[1]]
     w_row:    INPUT[Logic[clog2(N)]]
     w_data:   INPUT[Array[N, Logic[IN_W]]]
+    # swap_w switches every PE in the same cycle: assert it only once the array
+    # has drained (after the last out_valid), or rows in flight get mixed weights.
     swap_w:   INPUT[Logic[1]]
 
     # Unskewed input activation vector (one row of X per cycle)
@@ -192,10 +194,13 @@ class PostProcLane[ACC_W: AccWidthParam, OUT_W: InWidthParam](Module):
         with io.clk.posedge, io.rst.negedge:
             out_r.next = out_val
             # Formal properties checked exhaustively by Z3 over all inputs!
-            Assert(
-                (out_r.si >= min_val) & (out_r.si <= max_val),
-                "int8_bounds",
-            )
+            # Compare against the unclamped value. (A range check on out_r alone
+            # could never fail, because every OUT_W-bit number is in range.)
+            high = shifted.si > max_acc.si
+            low  = shifted.si < min_acc.si
+            Assert(~Past(high) | (out_r.si == max_val), "sat_high")
+            Assert(~Past(low) | (out_r.si == min_val), "sat_low")
+            Assert(Past(high | low) | (out_r == Past(shifted[0:OUT_W])), "passthrough")
             Assert(
                 (~Past(io.relu_en) | (out_r.si >= 0)),
                 "relu_nonneg",
@@ -243,6 +248,10 @@ class NexNPU[N: DimParam, IN_W: InWidthParam, ACC_W: AccWidthParam](Module):
         #   N (array rows) + (N - 1) (deskew/skew) = 2*N - 1 cycles
         # PostProcLane adds 1 registered stage -> total latency = 2*N cycles
         sys_lat = 2 * N - 1
+
+        # A sum of N signed IN_W x IN_W products needs this many bits
+        if ACC_W < 2 * IN_W + clog2(N):
+            raise ValueError(f"ACC_W={ACC_W} can overflow: need at least {2 * IN_W + clog2(N)}")
 
         array = SystolicArray[N, IN_W, ACC_W](
             clk=io.clk,

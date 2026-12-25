@@ -31,7 +31,7 @@ class FIRFilter[WIDTH: int, COEFFS: list](Module):
             
         # 2. MAC Chain
         # Full precision: WIDTH (data) + 16 (for coeffs) + clog2(NUM_TAPS) (for accumulation)
-        acc_width = WIDTH + 16 
+        acc_width = WIDTH + 16 + clog2(NUM_TAPS)
         
         # Combine input and delay line for easier iteration: [x[n], x[n-1], ..., x[n-N+1]]
         samples = [io.data_in] + [delay_line[i] for i in range(NUM_TAPS - 1)]
@@ -62,15 +62,10 @@ if __name__ == "__main__":
         # Feed a step input
         print("\nStep Response Test:")
         sim.io.data_in = 1000
-        for i in range(6):
-            sim.tick()
+        # The output is combinational in the current sample, so read it before
+        # each clock edge. It ramps as the delay line fills.
+        for i, expected in enumerate([250, 500, 750, 1000, 1000, 1000]):
+            sim.step()
             print(f"Cycle {i}: In=1000, Out={sim.io.data_out}")
-            
-        # Should ramp up:
-        # T0: 1000 * 0.25 = 250
-        # T1: (1000 + 1000) * 0.25 = 500
-        # T2: (1000 + 1000 + 1000) * 0.25 = 750
-        # T3: (1000 + 1000 + 1000 + 1000) * 0.25 = 1000
-        # T4: 1000
-        
-        assert sim.io.data_out > 200 # Sanity check for first cycles
+            assert sim.io.data_out == expected
+            sim.tick()

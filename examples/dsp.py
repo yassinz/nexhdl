@@ -39,7 +39,9 @@ class DotProduct[SIZE: PositiveInt, WIDTH: PositiveInt](Module):
             
         io.res = total
 
-class PipelinedMAC[WIDTH: PositiveInt](Module):
+MacWidth = Param[int](lambda x: 1 <= x <= 20, "Product must fit the 40-bit accumulator")
+
+class PipelinedMAC[WIDTH: MacWidth](Module):
     """
     A Pipelined Multiply-Accumulate (MAC) unit.
     
@@ -70,7 +72,8 @@ class PipelinedMAC[WIDTH: PositiveInt](Module):
         with io.clk.posedge, io.rst.negedge:
             # --- Stage 1: Multiplication ---
             # Sample and multiply inputs
-            prod_reg.next = io.a.zext(40) * io.b.zext(40)
+            # en stalls the whole pipeline, so no product is lost while disabled
+            prod_reg.next = Mux[Logic[40]](io.en, io.a.zext(40) * io.b.zext(40), prod_reg)
             
             # --- Stage 2: Accumulation ---
             # If clr is active, we start a new accumulation with the previous product
@@ -136,4 +139,10 @@ if __name__ == "__main__":
         print(f"Cycle 4: Acc={sim.io.acc} (Acc = 50 + 40 = 90)")
         
         assert sim.io.acc == 90
+        # A product in flight survives a stall
+        sim.io.a = 3; sim.io.b = 4; sim.tick()
+        sim.io.en = 0; sim.io.a = 9; sim.io.b = 9; sim.tick(); sim.tick()
+        sim.io.en = 1; sim.io.a = 0; sim.io.b = 0; sim.tick()
+        assert sim.io.acc == 102
+
         print("\n✓ DSP Simulation Successful!")

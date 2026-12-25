@@ -11,13 +11,13 @@ Run with:
 
 from nexhdl import (
     Module, INPUT, OUTPUT, Logic, Clock, Reset, Reg, Mux,
-    Assert, Symbolic,
+    Assert, Assume, Symbolic,
 )
 from nexhdl.formal import equivalent
 
 
 class ShiftAddCounter(Module):
-    """Proves a symbolic invariant: an arbitrary constant k never changes over time."""
+    """A counter that keeps being enabled reaches every value, shown for a symbolic k."""
 
     clk: INPUT[Clock]
     rst: INPUT[Reset]
@@ -32,8 +32,10 @@ class ShiftAddCounter(Module):
             c.next = Mux[4](io.en, c + 1, c)
             # k is fixed across all cycles (not a fresh input every cycle)
             Assert((k == 5).implies((k == 5).delay(1)), "symbolic_stays_constant")
-            # A counter modulo 16 will eventually match any 4-bit value k
-            Assert((c == k).implies((c == k).eventually()), "hits_k_if_already_k")
+            # Fairness: the counter is enabled again and again
+            Assume(io.en.eventually(), "en_recurs")
+            # Then a modulo-16 counter keeps coming back to any 4-bit value k
+            Assert(Logic[1](1).implies((c == k).eventually()), "reaches_k")
 
         io.out = c
 

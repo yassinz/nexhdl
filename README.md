@@ -163,7 +163,7 @@ cons.out >> io.out
 Real designs built and verified right in this repository:
 
 - **Three RV32I Cores booting MicroPython** ([`examples/RV32I/`](examples/RV32I/)): Single-cycle ([`core.py`](examples/RV32I/core.py)), **5-stage pipelined** ([`rv32i_5stages.py`](examples/RV32I/rv32i_5stages.py)) running MicroPython REPL boot + `[i for i in range(10)]` at **1.0318 CPI** (0 stalls, zero-stall RAM loads, speculative RAS, bimodal/gshare tournament predictor, ID-stage branch resolution), and an area-optimized **4-bit nibble-serial** core ([`nibble_serial/serial_rv32i.py`](examples/RV32I/nibble_serial/serial_rv32i.py)).
-- **Formally-Proved Signed INT8 Systolic Tensor NPU** ([`examples/tiny_npu.py`](examples/tiny_npu.py)): Parameterized `N×N` weight-stationary systolic array with double-buffered weight loading, automatic triangular skew/deskew pipelines, vectorized bias/ReLU/requantization, **Z3 k-induction proofs** (`int8_bounds`, `relu_nonneg`) in **0.2s**, and bit-exact 2-layer INT8 MLP inference.
+- **Formally-Proved Signed INT8 Systolic Tensor NPU** ([`examples/tiny_npu.py`](examples/tiny_npu.py)): Parameterized `N×N` weight-stationary systolic array with double-buffered weight loading, automatic triangular skew/deskew pipelines, vectorized bias/ReLU/requantization, **Z3 k-induction proofs** (`sat_high`, `sat_low`, `passthrough`, `relu_nonneg`) in **0.2s**, and bit-exact 2-layer INT8 MLP inference.
 - **And much more** — DSP pipelines, packet processors, peripheral controllers, vector & geometry processors, formal protocol proofs, and interactive simulations.
 
 ## Examples

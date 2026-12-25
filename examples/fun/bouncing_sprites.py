@@ -34,60 +34,50 @@ class BouncingSprite[WIDTH: int, SCREEN_W: int, SCREEN_H: int](Module):
         # State registers
         sprite = Reg[SpriteState[WIDTH]](init=SpriteState[WIDTH](
             pos=Coord[WIDTH](x=SCREEN_W // 2, y=SCREEN_H // 2),
-            vel=Coord[WIDTH](x=2, y=3),
+            vel=Coord[WIDTH](x=0, y=0),
             color=0b101  # Magenta
         ))
-        
-        # Check boundaries (using hardware comparisons)
-        hit_left   = sprite.pos.x == 0
-        hit_right  = sprite.pos.x >= (SCREEN_W - 1)
-        hit_top    = sprite.pos.y == 0
-        hit_bottom = sprite.pos.y >= (SCREEN_H - 1)
-        
-        # Any bounce event
-        any_bounce = hit_left | hit_right | hit_top | hit_bottom
-        
-        # Calculate new velocity (reverse direction on collision)
-        new_vel_x = Mux[Logic[WIDTH]](
-            hit_left | hit_right,
-            ~sprite.vel.x + 1,  # Two's complement negation
-            sprite.vel.x
-        )
-        
-        new_vel_y = Mux[Logic[WIDTH]](
-            hit_top | hit_bottom,
-            ~sprite.vel.y + 1,  # Two's complement negation
-            sprite.vel.y
-        )
-        
-        new_vel = Coord[WIDTH](x=new_vel_x, y=new_vel_y)
-        
-        # Calculate new position (add velocity)
-        new_pos = sprite.pos + new_vel
-        
+        started = Reg[Logic[1]](init=0)
+
+        # init_vel is picked up on the first enabled cycle
+        vel = Mux[Coord[WIDTH]](started, sprite.vel, io.init_vel)
+
+        def move(pos, v, size):
+            """Advance one axis, stopping at the wall and reversing on contact."""
+            # Two extra bits so positions past either wall are still representable
+            target = pos.zext(WIDTH + 2) + v.sext(WIDTH + 2)
+            low  = target.si < 0
+            high = target.si > (size - 1)
+            new_pos = Mux[Logic[WIDTH]](low, Logic[WIDTH](0),
+                      Mux[Logic[WIDTH]](high, Logic[WIDTH](size - 1), target[0:WIDTH]))
+            hit = low | high
+            new_v = Mux[Logic[WIDTH]](hit, ~v + 1, v)   # two's complement negation
+            return new_pos, new_v, hit
+
+        x, vx, hit_x = move(sprite.pos.x, vel.x, SCREEN_W)
+        y, vy, hit_y = move(sprite.pos.y, vel.y, SCREEN_H)
+        any_bounce = hit_x | hit_y
+
         # Cycle colors on bounce (for fun visual effect!)
-        new_color = Mux[Logic[3]](
-            any_bounce,
-            sprite.color + 1,  # Cycle through 8 colors
-            sprite.color
-        )
-        
+        new_color = Mux[Logic[3]](any_bounce, sprite.color + 1, sprite.color)
+
         # Update state on clock edge
         with io.clk.posedge, io.rst.negedge:
+            started.next = started | io.enable
             sprite.next = Mux[SpriteState[WIDTH]](
                 io.enable,
                 SpriteState[WIDTH](
-                    pos=new_pos,
-                    vel=new_vel,
+                    pos=Coord[WIDTH](x=x, y=y),
+                    vel=Coord[WIDTH](x=vx, y=vy),
                     color=new_color
                 ),
                 sprite  # Hold current state if disabled
             )
-        
+
         # Output current state
         io.pos = sprite.pos
         io.color = sprite.color
-        io.bounce = any_bounce
+        io.bounce = any_bounce & io.enable
 
 
 # Bonus: Multi-sprite system!
@@ -138,6 +128,7 @@ if __name__ == "__main__":
         for cycle in range(50):
             sim.tick()
             pos = sim.io.pos
+            assert pos['x'] < 64 and pos['y'] < 48
             color = sim.io.color
             bounce = "💥" if sim.io.bounce else "  "
             # Print every cycle
@@ -167,10 +158,12 @@ if __name__ == "__main__":
         for cycle in range(30):
             sim.tick()
             positions = sim.io.positions
+            assert all(p['x'] < 64 and p['y'] < 48 for p in positions)
             
             if cycle % 5 == 0:
                 pos_str = " | ".join([f"({pos['x']:2},{pos['y']:2})" for pos in positions])
                 print(f"{cycle:5} | {pos_str}")
         
+        assert len({(p["x"], p["y"]) for p in sim.io.positions}) == 4
         print("\n🎨 All sprites are bouncing independently!")
 

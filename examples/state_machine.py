@@ -1,10 +1,5 @@
 from nexhdl import Module, INPUT, OUTPUT, Logic, Clock, Reset, Reg, Map, Mux
 
-class State():
-    RED    = 0
-    GREEN  = 1
-    YELLOW = 2
-
 class TrafficLight(Module):
     """
     A simple Traffic Light FSM.
@@ -53,33 +48,34 @@ if __name__ == "__main__":
         sim.tick()
         sim.io.rst = 1
         
-        def print_status(step_name):
+        def print_status(step_name, expected):
             color = "RED" if sim.io.red_led else "GREEN" if sim.io.green_led else "YELLOW"
             print(f"[{step_name}] Light is: {color}")
+            assert color == expected
 
-        print_status("Start")
+        print_status("Start", "RED")
         
         # Stay RED for a while
         sim.io.timer_expired = 0
         sim.tick()
-        print_status("After 1 tick (timer=0)")
+        print_status("After 1 tick (timer=0)", "RED")
         
         # Trigger transition to GREEN
         sim.io.timer_expired = 1
         sim.tick()
-        print_status("After transition (timer=1)")
+        print_status("After transition (timer=1)", "GREEN")
         
         # Stay GREEN
         sim.io.timer_expired = 0
         sim.tick()
-        print_status("After 1 tick (timer=0)")
+        print_status("After 1 tick (timer=0)", "GREEN")
 
         # Trigger transition to YELLOW
         sim.io.timer_expired = 1
         sim.tick()
-        print_status("After transition (timer=1)")
+        print_status("After transition (timer=1)", "YELLOW")
 
         # Trigger transition to RED
         sim.io.timer_expired = 1
         sim.tick()
-        print_status("After transition (timer=1)")
+        print_status("After transition (timer=1)", "RED")

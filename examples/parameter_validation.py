@@ -36,37 +36,47 @@ class AddressDecoder[SIZE: PowerOf2, WIDTH: BusWidth](Module):
         
         # Match if: base <= addr < base + SIZE
         # Logic operators create hardware comparators and AND gates.
-        io.match_ = (io.addr >= io.base) & (io.addr < (io.base + SIZE))
+        # Comparing the distance avoids "base + SIZE" wrapping at the top of memory.
+        distance = io.addr - io.base
+        io.match_ = (io.addr >= io.base) & (distance < SIZE)
         
         # Slicing with a static range (clog2(SIZE)) is valid.
-        io.offset = io.addr[0:clog2(SIZE)]
+        io.offset = distance[0:clog2(SIZE)]   # base need not be aligned
 
 if __name__ == "__main__":
     print("--- NexHDL Parameter Validation Example ---\n")
 
     # 1. SUCCESS: 1KB window on a 32-bit bus
-    try:
-        decoder = AddressDecoder[1024, 32]()
-        print(f"Successfully created: {decoder.name}\n")
+    decoder = AddressDecoder[1024, 32]()
+    print(f"Successfully created: {decoder.name}\n")
+    
+    with decoder.simulate() as sim:
+        sim.io.base = 0x1000
         
-        with decoder.simulate() as sim:
-            sim.io.base = 0x1000
-            
-            # Inside range
-            sim.io.addr = 0x1000 + 42
-            sim.step()
-            print(f"Addr 0x102A: match={sim.io.match_}, offset={sim.io.offset}")
-            assert sim.io.match_ == 1
-            assert sim.io.offset == 42
+        # Inside range
+        sim.io.addr = 0x1000 + 42
+        sim.step()
+        print(f"Addr 0x102A: match={sim.io.match_}, offset={sim.io.offset}")
+        assert sim.io.match_ == 1
+        assert sim.io.offset == 42
 
-            # Outside range
-            sim.io.addr = 0x2000
-            sim.step()
-            print(f"Addr 0x2000: match={sim.io.match_}")
-            assert sim.io.match_ == 0
+        # Outside range
+        sim.io.addr = 0x2000
+        sim.step()
+        print(f"Addr 0x2000: match={sim.io.match_}")
+        assert sim.io.match_ == 0
 
-    except Exception as e:
-        print(f"Unexpected failure: {e}")
+        # Window at the very top of the address space
+        sim.io.base = 0xFFFFFC00
+        sim.io.addr = 0xFFFFFC10
+        sim.step()
+        assert sim.io.match_ == 1 and sim.io.offset == 0x10
+
+        # Unaligned base
+        sim.io.base = 0x1010
+        sim.io.addr = 0x1012
+        sim.step()
+        assert sim.io.match_ == 1 and sim.io.offset == 2
 
     # 2. FAILURE: Not a power of 2
     print("\nAttempting to create decoder with SIZE=1000...")

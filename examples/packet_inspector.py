@@ -40,7 +40,7 @@ class PacketInspector(Module):
         
         # Combinatorial checks
         io.is_ipv4 = (io.frame_in.eth_type == 0x0800)
-        io.is_google_dns = (ipv4.dst_ip == 0x08080808)
+        io.is_google_dns = io.is_ipv4 & (ipv4.dst_ip == 0x08080808)
 
 
 
@@ -72,3 +72,10 @@ if __name__ == "__main__":
         
         assert sim.io.is_ipv4 == 1
         assert sim.io.is_google_dns == 1
+
+        # Same bytes in a non-IPv4 frame (ARP) are not an IP address
+        frame = sim.io.frame_in
+        frame["eth_type"] = 0x0806
+        sim.io.frame_in = frame
+        sim.step()
+        assert sim.io.is_google_dns == 0

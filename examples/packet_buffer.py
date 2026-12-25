@@ -47,3 +47,4 @@ if __name__ == "__main__":
         sim.io.pop = 1
         sim.tick()
         print(f"Popped Packet: {sim.io.pkt_out}")
+        assert sim.io.pkt_out == {"data": 0xDEADBEEF, "id": 1}

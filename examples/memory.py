@@ -18,10 +18,10 @@ class SinglePortRAM[SIZE: int, WIDTH: int](Module):
         mem = Mem[SIZE, Logic[WIDTH]]()
         
         with io.clk.posedge, io.rst.negedge:
-            # Memory read (results in next cycle)
+            # Combinational read (read_latency=0 is the default)
             io.dout = mem[io.addr]
             
-            # Memory write
+            # Memory write (takes effect on the clock edge)
             mem.write(io.addr, io.din, io.we)
 
 
@@ -65,7 +65,7 @@ class ROM[SIZE: int, WIDTH: int](Module):
         mem = Mem[SIZE, Logic[WIDTH]](name="ROM")
         
         with io.clk.posedge:
-            # Memory read (results in next cycle)
+            # Combinational read
             io.dout = mem[io.addr]
 
 

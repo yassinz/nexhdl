@@ -8,12 +8,14 @@ Arbitration rules:
   - Grant to the preferred port when it has valid data.
   - Fall through to the other port when the preferred one is idle.
   - Advance the preference on every successful output transfer (fire).
+  - Hold the grant while the output is stalled, so data stays stable until accepted.
 
 This example demonstrates:
   - Multiple Stream[T] ports on one module (two inputs, one output)
   - The full StreamHandle API: .valid, .ready, .data, .fire, .push()
   - Parameterized modules (T can be any NexType)
   - Backpressure propagation
+  - Proving the valid/ready protocol with assume_protocol / assert_protocol
 """
 
 from nexhdl import *
@@ -41,29 +43,43 @@ class StreamArbiter[T](Module):
         # 1-bit preference register: 0 = prefer A, 1 = prefer B
         prefer_b = Reg[Logic[1]](init=0)
 
-        # Grant A when: A is valid AND (we prefer A OR B has nothing to offer)
-        # Grant B when: B is valid AND (we prefer B OR A has nothing to offer)
-        grant_a = io.inp_a.valid & (~prefer_b | ~io.inp_b.valid)
-        grant_b = io.inp_b.valid & ( prefer_b | ~io.inp_a.valid)
+        # Once valid is offered but not accepted, the choice must not change
+        locked   = Reg[Logic[1]](init=0)
+        locked_b = Reg[Logic[1]](init=0)
+
+        # Free choice: B if it is valid and either preferred or A is idle
+        choose_b = io.inp_b.valid & (prefer_b | ~io.inp_a.valid)
+        sel_b    = Mux[Logic[1]](locked, locked_b, choose_b)
 
         # Steer selected payload to output
-        out_data  = Mux[T](grant_a, io.inp_a.data, io.inp_b.data)
-        out_valid = grant_a | grant_b
+        out_data  = Mux[T](sel_b, io.inp_b.data, io.inp_a.data)
+        out_valid = Mux[Logic[1]](sel_b, io.inp_b.valid, io.inp_a.valid)
         io.out.push(out_data, enable=out_valid)
 
-        # Backpressure: only the winning port sees ready
-        io.inp_a.ready = grant_a & io.out.ready
-        io.inp_b.ready = grant_b & io.out.ready
+        # Backpressure: only the selected port sees ready
+        io.inp_a.ready = ~sel_b & io.inp_a.valid & io.out.ready
+        io.inp_b.ready = sel_b & io.inp_b.valid & io.out.ready
 
-        # Flip preference on every completed output handshake
         with io.clk.posedge, io.rst.negedge:
+            # Flip preference on every completed output handshake
             prefer_b.next = Mux[Logic[1]](io.out.fire, ~prefer_b, prefer_b)
+            locked.next   = out_valid & ~io.out.ready
+            locked_b.next = sel_b
+
+            # Assuming both senders obey valid/ready, so must the output
+            io.inp_a.assume_protocol("a_valid_ready")
+            io.inp_b.assume_protocol("b_valid_ready")
+            io.out.assert_protocol("out_valid_ready")
 
 
 if __name__ == "__main__":
     print("=== StreamArbiter[Logic[16]] ===\n")
 
     arb = StreamArbiter[Logic[16]]()
+
+    result = arb.verify(bound=10)
+    print(result)
+    assert result.passed
 
     print("Generated Verilog:")
     print("-" * 60)
@@ -138,5 +154,16 @@ if __name__ == "__main__":
         assert sim.io.inp_a_ready == 0   # no grant issued when downstream stalls
         assert sim.io.inp_b_ready == 0
         sim.tick()
+
+    # A higher-priority sender arriving during a stall must not steal the output
+    with arb.simulate() as sim:
+        s = sim.io
+        s.out_ready = 0; s.inp_a_valid = 0; s.inp_b_valid = 0
+        s.rst = 0; sim.tick(); s.rst = 1
+        s.inp_a_data = 0xAAAA; s.inp_b_data = 0xBBBB
+        s.inp_b_valid = 1; sim.tick()
+        assert s.out_data == 0xBBBB
+        s.inp_a_valid = 1; sim.tick()
+        assert s.out_data == 0xBBBB and s.out_valid == 1
 
     print("\n✓ StreamArbiter: all assertions passed!")

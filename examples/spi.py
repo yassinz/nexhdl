@@ -1,7 +1,10 @@
 from nexhdl import Module, INPUT, OUTPUT, Logic, Clock, Reset, Reg, Mux, Param, Map, Wire
 
 
-class SpiMaster[CLK_DIV: int](Module):
+EvenDivider = Param[int](lambda x: x >= 2 and x % 2 == 0, "CLK_DIV must be even and >= 2")
+
+
+class SpiMaster[CLK_DIV: EvenDivider](Module):
     """
     SPI Master (CPOL=0, CPHA=0).
     Parameters:

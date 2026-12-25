@@ -1,4 +1,4 @@
-from nexhdl import Module, INPUT, OUTPUT, Logic, Mux, Map, Struct
+from nexhdl import Module, INPUT, OUTPUT, Logic, Mux, Map, Struct, clog2
 
 class ALUOp():
     ADD = 0
@@ -21,6 +21,9 @@ class ConfigurableALU[WIDTH: int](Module):
     zero: OUTPUT[Logic[1]]
 
     def build(self, io):
+        # Shift amount: enough bits to reach any position (5 bits for WIDTH=32)
+        shamt = io.b[0:clog2(WIDTH)].zext(WIDTH)
+
         # We can use a Map to select the result based on the opcode
         # This is often cleaner than nested Muxes for many operations
         result = Map[3, Logic[WIDTH]](
@@ -29,8 +32,8 @@ class ConfigurableALU[WIDTH: int](Module):
             (ALUOp.AND, io.a & io.b),
             (ALUOp.OR,  io.a | io.b),
             (ALUOp.XOR, io.a ^ io.b),
-            (ALUOp.SHL, io.a << io.b[0:4].zext(WIDTH)), # Simple shift example
-            (ALUOp.SHR, io.a >> io.b[0:4].zext(WIDTH)),
+            (ALUOp.SHL, io.a << shamt),
+            (ALUOp.SHR, io.a >> shamt),
             default=Logic[WIDTH](0)
         )[io.op]
 
@@ -70,3 +73,15 @@ if __name__ == "__main__":
         sim.step()
         print(f"0xAA ^ 0x55 = {hex(sim.io.res)}")
         assert sim.io.res == 0xFF
+
+        # Test shifts beyond 15
+        sim.io.a = 1
+        sim.io.b = 31
+        sim.io.op = ALUOp.SHL
+        sim.step()
+        assert sim.io.res == 0x80000000
+        sim.io.a = 0x80000000
+        sim.io.b = 16
+        sim.io.op = ALUOp.SHR
+        sim.step()
+        assert sim.io.res == 0x8000

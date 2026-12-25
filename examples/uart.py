@@ -17,7 +17,7 @@ class UartTx[CLK_FREQ: int, BAUD_RATE: int](Module):
 
     def build(self, io):
         CYCLES_PER_BIT = CLK_FREQ // BAUD_RATE
-        BIT_WIDTH = CLK_FREQ.bit_length()
+        BIT_WIDTH = CYCLES_PER_BIT.bit_length()
         
         IDLE, START, DATA, STOP = Logic[2](0), Logic[2](1), Logic[2](2), Logic[2](3)
         
@@ -73,6 +73,8 @@ class UartRx[CLK_FREQ: int, BAUD_RATE: int](Module):
     """
     UART Receiver.
     Samples at the middle of each bit period.
+    rx_pin passes through a two-flop synchronizer, a start bit that does not last
+    half a bit period is ignored, and a byte with a low stop bit is dropped.
     """
     clk:    INPUT[Clock]
     rst:    INPUT[Reset]
@@ -83,7 +85,7 @@ class UartRx[CLK_FREQ: int, BAUD_RATE: int](Module):
 
     def build(self, io):
         CYCLES_PER_BIT = CLK_FREQ // BAUD_RATE
-        BIT_WIDTH = CLK_FREQ.bit_length()
+        BIT_WIDTH = CYCLES_PER_BIT.bit_length()
         
         IDLE, START, DATA, STOP = Logic[2](0), Logic[2](1), Logic[2](2), Logic[2](3)
         
@@ -92,6 +94,10 @@ class UartRx[CLK_FREQ: int, BAUD_RATE: int](Module):
         bit_idx   = Reg[Logic[3]]()
         counter   = Reg[Logic[BIT_WIDTH]]()
         valid_reg = Reg[Logic[1]](init=0)
+
+        # Synchronize the asynchronous input (line idles high)
+        rx_meta = Reg[Logic[1]](init=1)
+        rx      = Reg[Logic[1]](init=1)
         
         # Sampling point is in the middle of the bit period
         half_tick = (counter == (CYCLES_PER_BIT // 2 - 1))
@@ -99,14 +105,18 @@ class UartRx[CLK_FREQ: int, BAUD_RATE: int](Module):
         
         # Next State Logic
         next_state = Map[2, Logic[2]](
-            (IDLE,  Mux[Logic[2]](io.rx_pin == 0, START, IDLE)), # Detect start bit (falling edge)
-            (START, Mux[Logic[2]](full_tick, DATA, START)),
+            (IDLE,  Mux[Logic[2]](rx == 0, START, IDLE)), # Detect start bit (falling edge)
+            (START, Mux[Logic[2]](half_tick & rx, IDLE,   # glitch, not a start bit
+                    Mux[Logic[2]](full_tick, DATA, START))),
             (DATA,  Mux[Logic[2]](full_tick & (bit_idx == 7), STOP, DATA)),
-            (STOP,  Mux[Logic[2]](full_tick, IDLE, STOP)),
+            # Leave mid stop bit, ready for a back-to-back start bit
+            (STOP,  Mux[Logic[2]](half_tick, IDLE, STOP)),
             default=IDLE
         )[state]
 
         with io.clk.posedge, io.rst.negedge:
+            rx_meta.next = io.rx_pin
+            rx.next = rx_meta
             state.next = next_state
             
             # Counter logic
@@ -116,7 +126,7 @@ class UartRx[CLK_FREQ: int, BAUD_RATE: int](Module):
             
             # Shift register: Sample at half_tick in DATA state
             shift_reg.next = Map[2, Logic[8]](
-                (DATA, Mux[Logic[8]](half_tick, io.rx_pin @ shift_reg[1:8], shift_reg)),
+                (DATA, Mux[Logic[8]](half_tick, rx @ shift_reg[1:8], shift_reg)),
                 default=shift_reg
             )[state]
             
@@ -127,8 +137,8 @@ class UartRx[CLK_FREQ: int, BAUD_RATE: int](Module):
                 default=bit_idx
             )[state]
             
-            # Valid signal: High for one cycle after STOP state full_tick
-            valid_reg.next = (state == STOP) & full_tick
+            # Valid: high for one cycle after a good (high) stop bit
+            valid_reg.next = (state == STOP) & half_tick & rx
 
         io.data = shift_reg
         io.valid = valid_reg
@@ -147,6 +157,7 @@ if __name__ == "__main__":
         
         out_data:  OUTPUT[Logic[8]]
         out_valid: OUTPUT[Logic[1]]
+        ready:     OUTPUT[Logic[1]]
         
         def build(self, io):
             tx = UartTx[CLK_FREQ, BAUD_RATE](
@@ -157,6 +168,7 @@ if __name__ == "__main__":
             )
             io.out_data = rx.data
             io.out_valid = rx.valid
+            io.ready = tx.ready
 
     dut = Loopback()
     
@@ -183,7 +195,9 @@ if __name__ == "__main__":
         
         assert found, "Timeout: Out valid never went high"
         
-        # Send 0x8F
+        # Send 0x8F once the transmitter has finished its stop bit
+        while not sim.io.ready:
+            sim.tick()
         sim.io.data = 0x8F
         sim.io.send = 1
         sim.tick()
@@ -199,5 +213,27 @@ if __name__ == "__main__":
                 break
         
         assert found, "Timeout: Out valid never went high"
+
+    with UartRx[CLK_FREQ, BAUD_RATE]().simulate() as sim:
+        def received(levels):
+            got = []
+            for level in levels:
+                sim.io.rx_pin = level
+                sim.tick()
+                if sim.io.valid:
+                    got.append(sim.io.data)
+            return got
+
+        sim.io.rx_pin = 1; sim.io.rst = 0; sim.tick(); sim.io.rst = 1
+
+        def frame(value, stop=1):
+            bits = [0] + [(value >> i) & 1 for i in range(8)] + [stop]
+            return [b for b in bits for _ in range(CLK_FREQ // BAUD_RATE)]
+
+        assert received([0] + [1] * 150) == [], "glitch must be ignored"
+        assert received(frame(0x55, stop=0) + [1] * 150) == [], "bad stop bit"
+        stream = list(range(0, 256, 5))
+        levels = [x for v in stream for x in frame(v)] + [1] * 20
+        assert received(levels) == stream, "back-to-back bytes"
 
     print("\n✓ UART Loopback Successful!")
