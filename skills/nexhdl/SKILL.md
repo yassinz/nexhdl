@@ -77,7 +77,7 @@ All hardware types follow the `NexType` / `NexValue` contract and compose freely
 
 ### `Clock` & `Reset`
 - `Clock`: supports `.posedge`, `.negedge`, `~clk`, and power-of-two division (`clk / 2`, `clk / 4`).
-- `Reset`: 1-bit reset signal; `.posedge` is active-high, `.negedge` (or `~rst`) is active-low.
+- `Reset`: 1-bit reset signal; `.posedge` is active-high, `.negedge` (or `~rst`) is active-low. Reset is **synchronous**: these select polarity, not an edge, and take effect on the next clock edge.
 
 ### Casting
 Any two types with identical total bit-width can be bit-cast to each other:

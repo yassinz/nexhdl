@@ -219,6 +219,8 @@ class Reset(NexValue, metaclass=ResetMeta):
     Reset signal value.
     
     Used for resetting sequential logic. Represented as a 1-bit signal.
+    Reset is synchronous: posedge/negedge select polarity (active-high/low),
+    and it takes effect on the next active clock edge.
     Works like Clock - use with context manager for reset context.
     
     Usage:

@@ -302,6 +302,8 @@ class Counter(Module):
 - `rst.posedge` — active-high reset context (reset when `1`).
 - `rst.negedge` / `~rst` — active-low reset context (reset when `0`).
 
+> **Reset is synchronous.** `posedge` / `negedge` on a `Reset` select its **polarity** (active-high / active-low), not an edge. Unlike Verilog's `negedge rst` in a sensitivity list, the generated logic is `always @(posedge clk)` and the reset only takes effect on the next active clock edge.
+
 ## Type Composition
 
 Types compose infinitely:

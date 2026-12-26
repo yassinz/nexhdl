@@ -141,7 +141,7 @@ cons.out >> io.out
 - **`Array[N, T]`** — Fixed-size MSB-first collections with static/dynamic indexing, slicing, and concatenation
 - **`Struct`** — MSB-first named records with PEP 695 generics, inheritance, and operator overloading
 - **`Union`** — Untagged shared-storage views (ideal for instruction decoding)
-- **`Clock` & `Reset`** — Edge contexts (`.posedge`, `.negedge`), inversion (`~clk`), and power-of-two clock division (`clk / 2`)
+- **`Clock` & `Reset`** — Edge contexts (`.posedge`, `.negedge`), inversion (`~clk`), and power-of-two clock division (`clk / 2`). Resets are synchronous: `rst.negedge` means active-low, not an asynchronous edge
 
 ### Primitives
 - **`Reg[T](init=...)`** — Registers with write-once `.next` assignment
