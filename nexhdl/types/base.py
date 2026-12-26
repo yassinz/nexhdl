@@ -256,9 +256,13 @@ class NexValue(ABC):
         Args:
             name: The name to use as a hint
         """
-        if isinstance(self.value.owner, circt.ir.Operation):
+        owner = self.value.owner
+        owner = getattr(owner, 'operation', owner)  # unwrap OpView
+        if isinstance(owner, circt.ir.Operation):
             namehint = circt.ir.StringAttr.get(name)
-            self.value.owner.attributes['sv.namehint'] = namehint
+            owner.attributes['sv.namehint'] = namehint
+            if owner.name == 'seq.compreg':
+                owner.attributes['name'] = namehint
         self._nex_name = name
 
     def __bool__(self):
