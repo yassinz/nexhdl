@@ -296,6 +296,11 @@ class Struct(NexValue, metaclass=StructMeta):
             cls._hw_type = hw.StructType.get(fields)
         
         return cls._hw_type
+
+    @classmethod
+    def bitwidth(cls) -> int:
+        """Get the bit width of this struct type."""
+        return hw.get_bitwidth(cls.get_hw_type())
     
     @property
     def value(self) -> circt.ir.Value:

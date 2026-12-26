@@ -230,6 +230,11 @@ class Union(NexValue, metaclass=UnionMeta):
     @classmethod
     def get_hw_type(cls) -> circt.ir.Type:
         return cls._nex_type.type
+
+    @classmethod
+    def bitwidth(cls) -> int:
+        """Get the bit width of this union type (maximum field width)."""
+        return hw.get_bitwidth(cls.get_hw_type())
         
     @property
     def value(self) -> circt.ir.Value:

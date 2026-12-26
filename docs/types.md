@@ -202,6 +202,10 @@ y_val = p.y
 
 # Fields are properly typed
 io.out = p.x + p.y  # Works!
+
+# Total bit width (works on class or instance)
+w = Point.bitwidth()  # 64
+w = p.bitwidth()      # 64
 ```
 
 ### Parameterized Structs
@@ -262,6 +266,10 @@ inst = Instruction(raw=Logic[32](0x12345678))
 # Access different views
 opcode = inst.r_type.opcode
 imm = inst.i_type.immediate
+
+# Bit width (max field width; works on class or instance)
+w = Instruction.bitwidth()  # 32
+w = inst.bitwidth()         # 32
 ```
 
 ### Key Points
